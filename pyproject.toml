@@ -1,0 +1,24 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "toy-agentic-harness"
+version = "0.1.0"
+description = "A small, self-contained example of an agentic harness."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3"]
+
+[project.scripts]
+toy-agent = "toy_agentic_harness.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/toy_agentic_harness"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
