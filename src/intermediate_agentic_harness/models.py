@@ -202,6 +202,17 @@ class ToolSpec:
 class Tool:
     spec: ToolSpec
     run: Callable[[dict[str, JsonValue]], Awaitable[str]]
+    required_capabilities: frozenset[str]
+    requires_approval: bool
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.required_capabilities, frozenset) or any(
+            not isinstance(capability, str) or not capability.strip()
+            for capability in self.required_capabilities
+        ):
+            raise ValueError("required_capabilities must be a frozenset of names.")
+        if not isinstance(self.requires_approval, bool):
+            raise ValueError("requires_approval must be a boolean.")
 
 
 @dataclass(frozen=True, slots=True)

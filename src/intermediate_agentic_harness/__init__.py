@@ -29,9 +29,20 @@ from intermediate_agentic_harness.models import (
     messages_from_json,
     messages_to_json,
 )
+from intermediate_agentic_harness.policy import (
+    ApprovalDeniedError,
+    ApprovalHandler,
+    ApprovalRequiredError,
+    AuthorizationDeniedError,
+    AuthorizationError,
+    Principal,
+)
 from intermediate_agentic_harness.tools import create_demo_tools
 
 __all__ = [
+    "ApprovalDeniedError",
+    "ApprovalHandler",
+    "ApprovalRequiredError",
     "AssistantMessage",
     "AssistantToolCallMessage",
     "DemoModel",
@@ -39,11 +50,14 @@ __all__ = [
     "ExecutionLimitExceededError",
     "ExecutionLimits",
     "ExecutionTimeoutError",
+    "AuthorizationDeniedError",
+    "AuthorizationError",
     "JsonSchema",
     "JsonValue",
     "Message",
     "Model",
     "ModelResponse",
+    "Principal",
     "SystemMessage",
     "Tool",
     "ToolCall",

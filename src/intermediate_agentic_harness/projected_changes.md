@@ -1,9 +1,10 @@
 # Intermediate Agentic Harness: Assessment and Roadmap
 
-> **Status:** Phases 00 (contracts) and 01 (execution controls) are implemented
-> in this package. Phase 00 is on `phase-00-contracts`; Phase 01 is on
-> `phase-01-execution-controls`. Phases 2–6 remain planned. The original
-> runnable toy harness remains unchanged in `toy_agentic_harness`.
+> **Status:** Phases 00 (contracts), 01 (execution controls), and 02 (policy
+> and safety) are implemented. Their branches are `phase-00-contracts`,
+> `phase-01-execution-controls`, and `phase-02-policy-safety`. Phases 3–6
+> remain planned. The original runnable toy harness remains unchanged in
+> `toy_agentic_harness`.
 
 This document reviews the current toy harness as it exists in the source,
 then proposes an incremental path toward a safer, more reliable, and more
@@ -314,7 +315,7 @@ what the phase implements.
 | --- | --- | --- | --- |
 | 0. Contracts | Typed messages, structured tool calls with IDs, serializable tool schemas, explicit registry invariants | Invalid message/tool shapes are rejected before dispatch; round-trip serialization tests pass | **Complete** |
 | 1. Execution controls | Deadlines, bounded inputs/results, separate call/step budgets, cancellation strategy | Hung or over-budget model/tool operations terminate with a typed failure | **Complete** |
-| 2. Policy and safety | Principal-aware authorization, approval hooks, least-privilege execution boundary | Tests prove denied calls do not execute; high-risk operations require approval | Planned |
+| 2. Policy and safety | Principal-aware authorization, approval hooks, least-privilege execution boundary | Tests prove denied calls do not execute; high-risk operations require approval | **Complete** |
 | 3. Reliability | Typed errors, safe retry policy, idempotency support | Transient failures recover only where repetition is safe; permanent failures remain visible | Planned |
 | 4. Observability | Correlated structured events, metrics, redaction | A run can be diagnosed without logging secrets or full sensitive prompts | Planned |
 | 5. State and retrieval | Explicit state lifecycle, context budgets, sourced retrieval results | Retention/isolation tests and retrieval-quality evaluations pass | Planned |
@@ -336,6 +337,12 @@ This phase intentionally does not claim complete JSON Schema compliance or
 implement the later execution, authorization, reliability, observability,
 state, retrieval, or provider phases.
 
+### Why Phase 01 is better for harness users
+
+Deadlines, explicit budgets, size limits, and cancellation let callers bound
+the work a run may perform and handle cooperative timeouts with a typed error
+instead of waiting indefinitely.
+
 ### Phase 01 implementation
 
 Model and tool execution now use async contracts, allowing `run_agent` to
@@ -353,6 +360,28 @@ async, and `max_steps` is configured through `ExecutionLimits` rather than a
 separate `run_agent` argument. No synchronous compatibility wrappers are
 provided. Async implementations must not block the event loop or suppress
 cancellation; Python cannot forcibly terminate non-cooperative code.
+
+### Why Phase 02 is better for harness users
+
+Applications can grant capabilities by principal, require explicit approval
+for selected operations, and prevent any tool in a denied multi-call response
+from running. Tools receive only their validated argument data. These are
+application-level controls; they do not sandbox tool code from host-process
+privileges.
+
+### Phase 02 implementation
+
+`Principal` carries a trusted application identity and immutable capabilities.
+Each `Tool` explicitly declares required capabilities and whether approval is
+required. `run_agent` and direct `execute_tool` dispatch both enforce the same
+checks; an async approval handler must approve marked calls. The harness
+preflights every call in a response before executing any of them, and passes
+copies of approved arguments to tools. Denials raise explicit authorization
+errors. Tests cover missing capabilities, missing/denied/approved confirmation,
+direct execution, and batch preflight.
+
+This phase does not provide an operating-system sandbox or lower the host
+process's privileges.
 
 Phases can overlap when there is a concrete use case, but do not add a provider
 or powerful tool before defining the contracts and policy boundary it must

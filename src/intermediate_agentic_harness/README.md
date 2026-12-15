@@ -1,20 +1,19 @@
 # Intermediate Agentic Harness
 
-> **Phase:** 01 — Execution controls
+> **Phase:** 02 — Policy and safety
 >
-> **Branch:** `phase-01-execution-controls`
+> **Branch:** `phase-02-policy-safety`
 >
-> **Deliverable:** Overall deadlines, bounded requests/arguments/results,
-> separate step and tool-call budgets, and cancellation-aware model/tool
-> execution.
+> **Deliverable:** Principal-aware tool authorization, approval hooks, and
+> least-privilege tool execution.
 >
-> **Exit condition:** Hung or over-budget model/tool operations terminate with
-> a typed failure.
+> **Exit condition:** Denied calls never execute; tools requiring approval run
+> only after approval.
 >
 > **Status:** Complete
 
-Phase 01 builds on the serializable contracts from Phase 00. The original
-implementation remains unchanged in `toy_agentic_harness`.
+Phase 02 builds on Phase 01's execution controls. The original implementation
+remains unchanged in `toy_agentic_harness`.
 
 Requires Python 3.12 or newer. From the repository root:
 
@@ -25,6 +24,51 @@ uv run --extra dev python -m pytest tests/intermediate_agentic_harness
 ```
 
 The demo is scripted; it makes no LLM or network calls.
+
+## Phase 02 policy and safety
+
+### Why this is better for harness users
+
+- The application can decide which operations each authenticated user may
+  request; a model-generated tool call cannot grant itself those capabilities.
+- Tools marked for approval cannot run until the application's async approval
+  handler accepts the specific request. Missing or denied approval fails
+  visibly instead of silently proceeding.
+- Every call in a model response is checked before any call in that batch is
+  executed. A denied later call therefore cannot leave an earlier call from
+  the same batch already performed.
+- Each tool receives only its validated arguments, not the principal or the
+  conversation transcript. This reduces accidental data exposure between the
+  harness and tool code.
+
+This is application-level authorization and data minimization, not an OS
+sandbox. Tool code still runs with the host process's operating-system
+privileges.
+
+### Technical changes
+
+- Each `Principal` has an application-supplied identity and immutable
+  capabilities. Each `Tool` explicitly declares its required capabilities and
+  whether approval is required; these policy fields are not sent to the model.
+- `run_agent` and direct `execute_tool` calls require a `Principal`. Capability
+  checks and any required approval happen before tool dispatch.
+- An async `ApprovalHandler` receives the immutable principal and detached
+  copies of the tool specification and requested call. The executor receives a
+  separate copy of the schema-validated arguments.
+- Missing capabilities raise `AuthorizationDeniedError`; missing or declined
+  approval raises `ApprovalRequiredError` or `ApprovalDeniedError`.
+
+### Breaking changes in Phase 02
+
+- Every `Tool` construction must explicitly set `required_capabilities` and
+  `requires_approval`. Use an empty capability set only for a tool intended to
+  be available to every principal.
+- `run_agent` and `execute_tool` require a `Principal`; obtain its identity and
+  capabilities from trusted application authentication, never from model
+  output or user-request text.
+- Tools marked `requires_approval=True` require an async `approval_handler`.
+  No synchronous compatibility wrappers or implicit allow decisions are
+  provided.
 
 ## Phase 01 execution controls
 
@@ -82,6 +126,7 @@ import asyncio
 from intermediate_agentic_harness import (
     DemoModel,
     ExecutionLimits,
+    Principal,
     create_demo_tools,
     run_agent,
 )
@@ -91,6 +136,7 @@ answer = asyncio.run(
         "When is version 2.4 planned?",
         DemoModel(),
         create_demo_tools(),
+        principal=Principal("demo-user", frozenset({"notes:read"})),
         limits=ExecutionLimits(timeout_seconds=10, max_tool_calls=3),
     )
 )
@@ -114,9 +160,9 @@ answer = asyncio.run(
   names in their tool specs. Input data is checked against the declared schema
   before a tool runs.
 
-Phase 00 does not claim complete JSON Schema compliance. Authorization,
-retries, observability, durable state, retrieval, and provider adapters remain
-outside the implemented phases.
+Phase 00 does not claim complete JSON Schema compliance. Retries,
+observability, durable state, retrieval, and provider adapters remain outside
+the implemented phases.
 
 See [projected_changes.md](projected_changes.md) for the full assessment,
 phase order, and remaining work.

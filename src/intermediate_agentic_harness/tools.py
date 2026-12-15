@@ -37,4 +37,11 @@ def create_demo_tools() -> dict[str, Tool]:
             "additionalProperties": False,
         },
     )
-    return {"search_notes": Tool(spec=spec, run=search_notes)}
+    return {
+        "search_notes": Tool(
+            spec=spec,
+            run=search_notes,
+            required_capabilities=frozenset({"notes:read"}),
+            requires_approval=False,
+        )
+    }

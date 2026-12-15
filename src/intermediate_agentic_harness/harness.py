@@ -4,6 +4,7 @@ import asyncio
 import inspect
 import json
 from collections.abc import Mapping
+from copy import deepcopy
 
 from intermediate_agentic_harness.execution import (
     ExecutionLimitExceededError,
@@ -24,6 +25,11 @@ from intermediate_agentic_harness.models import (
     UserMessage,
     _validate_against_schema,
     message_to_dict,
+)
+from intermediate_agentic_harness.policy import (
+    ApprovalHandler,
+    Principal,
+    authorize_tool_call,
 )
 
 SYSTEM_PROMPT = (
@@ -82,11 +88,11 @@ def validate_tool_registry(available_tools: Mapping[str, Tool]) -> None:
             )
 
 
-async def _execute_tool(
+def _prepare_tool_call(
     call: ToolCall,
     available_tools: Mapping[str, Tool],
     limits: ExecutionLimits,
-) -> str:
+) -> Tool:
     if not isinstance(call, ToolCall):
         raise ValueError("Requested tool call has an invalid shape.")
     tool = available_tools.get(call.name)
@@ -101,7 +107,15 @@ async def _execute_tool(
     )
     if not _is_async_callable(tool.run):
         raise TypeError(f"Tool {call.name!r} executor must be asynchronous.")
-    result = await tool.run(call.arguments)
+    return tool
+
+
+async def _execute_tool(
+    call: ToolCall,
+    tool: Tool,
+    limits: ExecutionLimits,
+) -> str:
+    result = await tool.run(deepcopy(call.arguments))
     if not isinstance(result, str):
         raise TypeError(f"Tool {call.name!r} must return a string.")
     _check_size(result, limits.max_tool_result_bytes, "Tool result")
@@ -112,16 +126,25 @@ async def execute_tool(
     call: ToolCall,
     available_tools: Mapping[str, Tool],
     *,
+    principal: Principal,
     limits: ExecutionLimits | None = None,
+    approval_handler: ApprovalHandler | None = None,
 ) -> str:
     execution_limits = ExecutionLimits() if limits is None else limits
     if not isinstance(execution_limits, ExecutionLimits):
         raise TypeError("limits must be an ExecutionLimits instance.")
+    if not isinstance(principal, Principal):
+        raise TypeError("principal must be a Principal instance.")
+    validate_tool_registry(available_tools)
 
     timeout_scope = asyncio.timeout(execution_limits.timeout_seconds)
     try:
         async with timeout_scope:
-            return await _execute_tool(call, available_tools, execution_limits)
+            tool = _prepare_tool_call(call, available_tools, execution_limits)
+            await authorize_tool_call(
+                principal, tool, call, approval_handler
+            )
+            return await _execute_tool(call, tool, execution_limits)
     except TimeoutError as error:
         if timeout_scope.expired():
             raise ExecutionTimeoutError(
@@ -135,10 +158,14 @@ async def run_agent(
     model: Model,
     available_tools: Mapping[str, Tool],
     *,
+    principal: Principal,
     limits: ExecutionLimits = ExecutionLimits(),
+    approval_handler: ApprovalHandler | None = None,
 ) -> str:
     if not isinstance(user_request, str):
         raise ValueError("user_request must be a string.")
+    if not isinstance(principal, Principal):
+        raise TypeError("principal must be a Principal instance.")
     if not isinstance(limits, ExecutionLimits):
         raise TypeError("limits must be an ExecutionLimits instance.")
     _check_size(
@@ -202,11 +229,17 @@ async def run_agent(
                         f"{limits.max_tool_calls} tool calls."
                     )
 
-                messages.append(response_message)
+                prepared_tools: list[Tool] = []
                 for call in calls:
-                    result = await _execute_tool(
-                        call, available_tools, limits
+                    tool = _prepare_tool_call(call, available_tools, limits)
+                    await authorize_tool_call(
+                        principal, tool, call, approval_handler
                     )
+                    prepared_tools.append(tool)
+
+                messages.append(response_message)
+                for call, tool in zip(calls, prepared_tools):
+                    result = await _execute_tool(call, tool, limits)
                     tool_calls_used += 1
                     messages.append(
                         ToolResultMessage(call.call_id, call.name, result)
