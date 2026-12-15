@@ -691,6 +691,23 @@ async def run_agent(
                         output_bytes=response_bytes,
                         attempts=model_attempts,
                         outcome="success",
+                        finish_reason=response.finish_reason,
+                        input_tokens=(
+                            response.usage.input_tokens
+                            if response.usage is not None
+                            else None
+                        ),
+                        output_tokens=(
+                            response.usage.output_tokens
+                            if response.usage is not None
+                            else None
+                        ),
+                        total_tokens=(
+                            response.usage.total_tokens
+                            if response.usage is not None
+                            else None
+                        ),
+                        provider_request_id=response.provider_request_id,
                     ),
                 )
                 if response.content is not None:

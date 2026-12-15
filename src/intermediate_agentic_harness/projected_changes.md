@@ -1,11 +1,13 @@
 # Intermediate Agentic Harness: Assessment and Roadmap
 
-> **Status:** Phases 00–05 (contracts, execution controls, policy and safety,
-> reliability, observability, and state/retrieval) are implemented on
+> **Status:** Phases 00–06 (contracts, execution controls, policy and safety,
+> reliability, observability, state/retrieval, and provider contract/evaluation)
+> are implemented on
 > `phase-00-contracts`, `phase-01-execution-controls`,
 > `phase-02-policy-safety`, `phase-03-reliability`,
-> `phase-04-observability`, and `phase-05-state-retrieval`. Phase 6 remains
-> planned. The original runnable toy harness remains unchanged in
+> `phase-04-observability`, `phase-05-state-retrieval`, and
+> `phase-06-provider-evaluation`. The original runnable toy harness remains
+> unchanged in
 > `toy_agentic_harness`.
 
 This document reviews the current toy harness as it exists in the source,
@@ -321,7 +323,7 @@ what the phase implements.
 | 3. Reliability | Typed errors, safe retry policy, idempotency support | Transient failures recover only where repetition is safe; permanent failures remain visible | **Complete** |
 | 4. Observability | Correlated structured events, metrics, redaction | A run can be diagnosed without logging secrets or full sensitive prompts | **Complete** |
 | 5. State and retrieval | Explicit state lifecycle, context budgets, sourced retrieval results | Retention/isolation tests and retrieval-quality evaluations pass | **Complete** |
-| 6. Provider and evaluation | Provider adapter contract, integration suite, golden evaluation set | Adapter behavior and answer quality are measured across success and failure cases | Planned |
+| 6. Provider and evaluation | Provider response metadata, adapter conformance suite, offline golden evaluation set | Adapter behavior and answer quality are measured across success and failure cases | **Complete** |
 
 ### Phase 00 implementation
 
@@ -485,6 +487,38 @@ returning them.
 
 Phase 05 adds optional arguments and limits without breaking existing call
 sites. It adds no compatibility shim or implicit durable backend.
+
+### Why Phase 06 is better for harness users
+
+Provider adapters can expose normalized usage and finish information, while
+correlated request IDs help trace model calls without logging prompts,
+arguments, results, or answers. An offline integration suite checks tool
+selection and fact-grounded answers against a stable set before an application
+connects a real provider.
+
+### Phase 06 plan and implementation
+
+The plan was to retain the current `Model` protocol as the provider boundary,
+add optional normalized response metadata, propagate only operational metadata
+to successful model lifecycle events, and verify the whole flow with an
+offline adapter and golden cases. This keeps SDKs and credentials outside the
+core harness while still making provider behavior testable.
+
+`ModelResponse` now optionally carries one of the normalized finish reasons,
+validated input/output/total token counts, and a provider request ID.
+`model.completed` events include these values when supplied. Contract tests
+exercise typed messages and tool specifications, structured tool calls,
+normalized metadata, and bounded recovery after a classified transient
+provider failure. Golden cases cover the demo's release-date and
+migration-guide questions and assert tool selection and expected answer facts.
+
+This phase does not include a live vendor adapter or establish the quality of
+arbitrary models. The fake adapter validates integration and interface
+behavior only; each application must evaluate its actual provider/model on
+representative, authorized data. Missing provider usage and request metadata
+remain `None`. Optional response fields preserve existing model
+implementations, so this phase introduces no breaking change or compatibility
+shim.
 
 Phases can overlap when there is a concrete use case, but do not add a provider
 or powerful tool before defining the contracts and policy boundary it must

@@ -1,18 +1,19 @@
 # Intermediate Agentic Harness
 
-> **Phase:** 05 — State and retrieval
+> **Phase:** 06 — Provider contract and evaluation
 >
-> **Branch:** `phase-05-state-retrieval`
+> **Branch:** `phase-06-provider-evaluation`
 >
-> **Deliverable:** Owner-isolated, expiring conversation state; bounded model
-> context; and source-attributed retrieval evidence.
+> **Deliverable:** A normalized provider-response contract, operational model
+> metadata, and an offline adapter integration suite with golden evaluations.
 >
-> **Exit condition:** Retention, isolation, expiry, context-budget, and
-> source-ranking tests pass; oversized evidence is rejected before model use.
+> **Exit condition:** Provider conformance and failure-boundary tests pass;
+> golden cases assert expected tool choice and grounded answer content.
 >
 > **Status:** Complete
 
-Phase 05 builds on Phase 04's observability controls. The original
+Phase 06 builds on the prior execution, policy, reliability, observability,
+state, and retrieval controls. The original
 implementation remains unchanged in `toy_agentic_harness`.
 
 Requires Python 3.12 or newer. From the repository root:
@@ -24,6 +25,47 @@ uv run --extra dev python -m pytest tests/intermediate_agentic_harness
 ```
 
 The demo is scripted; it makes no LLM or network calls.
+
+## Phase 06 provider contract and evaluation
+
+### Why this is better for harness users
+
+- Provider adapters can report comparable stop reasons and token usage without
+  leaking vendor-specific response objects into orchestration code.
+- Applications can correlate a successful model call with a provider request
+  ID and inspect token counts in lifecycle events, while typed failure events
+  and retry counts make transient outages visible.
+- A credential-free contract suite catches adapter regressions and verifies
+  tool selection and answer grounding against stable examples before an
+  application spends money or makes network calls.
+
+### Technical changes
+
+- The existing `Model` protocol is the provider adapter boundary: adapters
+  accept typed `Message` and `ToolSpec` sequences and return `ModelResponse`.
+  `ModelResponse` now optionally carries normalized `finish_reason`,
+  `ModelUsage` token counts, and a provider request ID.
+- Successful `model.completed` events include those operational metadata
+  fields when the adapter supplies them. The event schema still excludes
+  prompts, tool arguments/results, answers, and provider error messages.
+- The offline integration suite implements the `Model` contract with a fake
+  provider adapter and runs the full harness against a small golden set. Cases
+  assert expected tool selection, answer facts, finish reasons, token counts,
+  request IDs, and bounded retry behavior after a typed transient failure.
+
+### Limits and compatibility
+
+No vendor SDK, live provider adapter, network request, or credential handling
+is included. The normalized finish reasons and token counts are intentionally
+small common denominators; adapters must map provider-specific values and may
+omit metadata that the provider does not supply. The golden set tests
+deterministic harness integration, not the quality of an arbitrary language
+model. Applications should run equivalent evaluations against each real
+provider/model and their own representative, access-controlled corpus.
+
+The new response fields are optional, preserving existing `ModelResponse`
+construction and `Model.complete` implementations. No compatibility shim or
+implicit provider/network behavior is added.
 
 ## Phase 05 state and retrieval
 

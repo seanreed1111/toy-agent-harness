@@ -1,0 +1,14 @@
+[
+  {
+    "request": "When is version 2.4 planned?",
+    "tool_query": "version 2.4 planned",
+    "expected_tool": "search_notes",
+    "expected_answer": "2026-09-10"
+  },
+  {
+    "request": "What does the migration guide explain?",
+    "tool_query": "migration guide",
+    "expected_tool": "search_notes",
+    "expected_answer": "upgrade from version 2.3"
+  }
+]

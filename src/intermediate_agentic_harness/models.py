@@ -9,6 +9,13 @@ JsonValue: TypeAlias = (
     str | int | float | bool | None | list["JsonValue"] | dict[str, "JsonValue"]
 )
 JsonSchema: TypeAlias = dict[str, JsonValue]
+ModelFinishReason: TypeAlias = Literal[
+    "stop",
+    "tool_calls",
+    "length",
+    "content_filter",
+    "other",
+]
 
 
 def _validate_json_value(value: object, path: str = "value") -> None:
@@ -302,9 +309,29 @@ Message: TypeAlias = (
 
 
 @dataclass(frozen=True, slots=True)
+class ModelUsage:
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+
+    def __post_init__(self) -> None:
+        for name in ("input_tokens", "output_tokens", "total_tokens"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"{name} must be a non-negative integer.")
+        if self.total_tokens != self.input_tokens + self.output_tokens:
+            raise ValueError(
+                "total_tokens must equal input_tokens plus output_tokens."
+            )
+
+
+@dataclass(frozen=True, slots=True)
 class ModelResponse:
     content: str | None = None
     tool_calls: tuple[ToolCall, ...] = ()
+    finish_reason: ModelFinishReason | None = None
+    usage: ModelUsage | None = None
+    provider_request_id: str | None = None
 
     def __post_init__(self) -> None:
         if (self.content is None) == (not self.tool_calls):
@@ -320,6 +347,24 @@ class ModelResponse:
         call_ids = [call.call_id for call in self.tool_calls]
         if len(set(call_ids)) != len(call_ids):
             raise ValueError("Tool call IDs must be unique within a response.")
+        if self.finish_reason is not None and (
+            not isinstance(self.finish_reason, str)
+            or self.finish_reason not in {
+                "stop",
+                "tool_calls",
+                "length",
+                "content_filter",
+                "other",
+            }
+        ):
+            raise ValueError("finish_reason is not a supported normalized value.")
+        if self.usage is not None and not isinstance(self.usage, ModelUsage):
+            raise ValueError("usage must be a ModelUsage value or None.")
+        if self.provider_request_id is not None and (
+            not isinstance(self.provider_request_id, str)
+            or not self.provider_request_id.strip()
+        ):
+            raise ValueError("provider_request_id must be a non-empty string.")
 
 
 class Model(Protocol):

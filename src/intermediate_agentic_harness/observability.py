@@ -43,6 +43,11 @@ class HarnessEvent:
     attempts: int | None = None
     outcome: EventOutcome | None = None
     error_type: str | None = None
+    finish_reason: str | None = None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    total_tokens: int | None = None
+    provider_request_id: str | None = None
 
     def __post_init__(self) -> None:
         if self.event_type not in {
@@ -66,12 +71,30 @@ class HarnessEvent:
             isinstance(self.step, bool) or not isinstance(self.step, int) or self.step < 0
         ):
             raise ValueError("step must be a non-negative integer.")
-        for name in ("input_bytes", "output_bytes"):
+        for name in (
+            "input_bytes",
+            "output_bytes",
+            "input_tokens",
+            "output_tokens",
+            "total_tokens",
+        ):
             value = getattr(self, name)
             if value is not None and (
                 isinstance(value, bool) or not isinstance(value, int) or value < 0
             ):
                 raise ValueError(f"{name} must be a non-negative integer.")
+        token_counts = (
+            self.input_tokens,
+            self.output_tokens,
+            self.total_tokens,
+        )
+        if any(value is not None for value in token_counts):
+            if not all(value is not None for value in token_counts):
+                raise ValueError("Token counts must be supplied together.")
+            if self.total_tokens != self.input_tokens + self.output_tokens:
+                raise ValueError(
+                    "total_tokens must equal input_tokens plus output_tokens."
+                )
         if self.attempts is not None and (
             isinstance(self.attempts, bool)
             or not isinstance(self.attempts, int)
@@ -97,6 +120,23 @@ class HarnessEvent:
             not isinstance(self.error_type, str) or not self.error_type
         ):
             raise ValueError("error_type must not be empty.")
+        if self.finish_reason is not None and (
+            not isinstance(self.finish_reason, str)
+            or self.finish_reason
+            not in {
+                "stop",
+                "tool_calls",
+                "length",
+                "content_filter",
+                "other",
+            }
+        ):
+            raise ValueError("finish_reason is not a supported normalized value.")
+        if self.provider_request_id is not None and (
+            not isinstance(self.provider_request_id, str)
+            or not self.provider_request_id.strip()
+        ):
+            raise ValueError("provider_request_id must be a non-empty string.")
         if self.outcome not in {
             None,
             "allowed",
@@ -134,6 +174,11 @@ def make_event(
     attempts: int | None = None,
     outcome: EventOutcome | None = None,
     error_type: str | None = None,
+    finish_reason: str | None = None,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
+    total_tokens: int | None = None,
+    provider_request_id: str | None = None,
 ) -> HarnessEvent:
     return HarnessEvent(
         event_type=event_type,
@@ -148,6 +193,11 @@ def make_event(
         attempts=attempts,
         outcome=outcome,
         error_type=error_type,
+        finish_reason=finish_reason,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        total_tokens=total_tokens,
+        provider_request_id=provider_request_id,
     )
 
 
