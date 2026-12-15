@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Mapping
 from typing import cast
 
 import pytest
@@ -18,12 +18,16 @@ from intermediate_agentic_harness import (
     JsonValue,
     Model,
     ModelResponse,
+    PermanentOperationError,
     Principal,
+    RetryPolicy,
     SystemMessage,
     Tool,
     ToolCall,
+    ToolRunner,
     ToolResultMessage,
     ToolSpec,
+    TransientOperationError,
     UserMessage,
     create_demo_tools,
     execute_tool,
@@ -32,6 +36,7 @@ from intermediate_agentic_harness import (
     run_agent,
     validate_tool_registry,
 )
+from intermediate_agentic_harness.reliability import retry_operation
 
 
 def _run(coro: Awaitable[str]) -> str:
@@ -49,6 +54,8 @@ def _run_agent(
     principal: Principal = TEST_PRINCIPAL,
     limits: ExecutionLimits = ExecutionLimits(),
     approval_handler: ApprovalHandler | None = None,
+    retry_policy: RetryPolicy = RetryPolicy(),
+    idempotency_key: str | None = None,
 ) -> Awaitable[str]:
     return run_agent(
         user_request,
@@ -57,6 +64,8 @@ def _run_agent(
         principal=principal,
         limits=limits,
         approval_handler=approval_handler,
+        retry_policy=retry_policy,
+        idempotency_key=idempotency_key,
     )
 
 
@@ -66,17 +75,25 @@ def _execute_tool(
     *,
     principal: Principal = TEST_PRINCIPAL,
     approval_handler: ApprovalHandler | None = None,
+    retry_policy: RetryPolicy = RetryPolicy(),
+    idempotency_key: str | None = None,
 ) -> Awaitable[str]:
     return execute_tool(
         call,
         available_tools,
         principal=principal,
         approval_handler=approval_handler,
+        retry_policy=retry_policy,
+        idempotency_key=idempotency_key,
     )
 
 
 def _echo_tool(name: str = "echo") -> Tool:
-    async def echo(arguments: dict[str, JsonValue]) -> str:
+    async def echo(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         value = arguments["value"]
         assert isinstance(value, str)
         return value
@@ -95,21 +112,24 @@ def _echo_tool(name: str = "echo") -> Tool:
         run=echo,
         required_capabilities=frozenset(),
         requires_approval=False,
+        supports_idempotency=False,
     )
 
 
 def _tool_with_run(
-    run: Callable[[dict[str, JsonValue]], Awaitable[str]],
+    run: ToolRunner,
     *,
     name: str = "echo",
     required_capabilities: frozenset[str] = frozenset(),
     requires_approval: bool = False,
+    supports_idempotency: bool = False,
 ) -> Tool:
     return Tool(
         spec=_echo_tool(name).spec,
         run=run,
         required_capabilities=required_capabilities,
         requires_approval=requires_approval,
+        supports_idempotency=supports_idempotency,
     )
 
 
@@ -184,7 +204,11 @@ def test_message_deserialization_rejects_role_shape_mismatch() -> None:
 def test_schema_rejects_bad_types_and_extras_before_execution() -> None:
     was_called = False
 
-    async def run(arguments: dict[str, JsonValue]) -> str:
+    async def run(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         nonlocal was_called
         was_called = True
         return "unexpected"
@@ -203,6 +227,7 @@ def test_schema_rejects_bad_types_and_extras_before_execution() -> None:
         run=run,
         required_capabilities=frozenset(),
         requires_approval=False,
+        supports_idempotency=False,
     )
 
     with pytest.raises(ValueError, match="must be a JSON string"):
@@ -241,9 +266,10 @@ def test_tool_registry_rejects_non_callable_executor_before_model_call() -> None
     tool = _echo_tool()
     invalid_tool = Tool(
         spec=tool.spec,
-        run=cast(Callable[[dict[str, JsonValue]], Awaitable[str]], None),
+        run=cast(ToolRunner, None),
         required_capabilities=tool.required_capabilities,
         requires_approval=tool.requires_approval,
+        supports_idempotency=tool.supports_idempotency,
     )
 
     with pytest.raises(ValueError, match="non-callable executor"):
@@ -254,19 +280,38 @@ def test_tool_registry_rejects_synchronous_executor() -> None:
     tool = _echo_tool()
     sync_tool = Tool(
         spec=tool.spec,
-        run=lambda arguments: "not async",
+        run=cast(
+            ToolRunner,
+            lambda arguments, *, idempotency_key: "not async",
+        ),
         required_capabilities=frozenset(),
         requires_approval=False,
+        supports_idempotency=False,
     )
 
     with pytest.raises(ValueError, match="must be asynchronous"):
         validate_tool_registry({"echo": sync_tool})
 
 
+def test_tool_registry_rejects_executor_without_idempotency_keyword() -> None:
+    async def old_signature(arguments: dict[str, JsonValue]) -> str:
+        return "legacy"
+
+    tool = _tool_with_run(
+        cast(ToolRunner, old_signature),
+    )
+    with pytest.raises(ValueError, match="must accept an idempotency_key keyword"):
+        validate_tool_registry({"echo": tool})
+
+
 def test_model_cannot_mutate_the_registry_schema_through_its_copy() -> None:
     was_called = False
 
-    async def run(arguments: dict[str, JsonValue]) -> str:
+    async def run(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         nonlocal was_called
         was_called = True
         return "unexpected"
@@ -317,10 +362,280 @@ def test_execute_tool_rejects_unknown_tool() -> None:
         _run(_execute_tool(ToolCall("call-1", "missing", {}), create_demo_tools()))
 
 
+def test_model_retries_transient_failures_and_returns_on_recovery() -> None:
+    attempts = 0
+
+    class FlakyModel:
+        async def complete(self, messages, available_tools):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise TransientOperationError("temporary provider failure")
+            return ModelResponse(content="recovered")
+
+    answer = _run(
+        _run_agent(
+            "question",
+            FlakyModel(),
+            {},
+            retry_policy=RetryPolicy(
+                max_attempts=2,
+                initial_delay_seconds=0,
+                max_delay_seconds=0,
+            ),
+        )
+    )
+
+    assert answer == "recovered"
+    assert attempts == 2
+
+
+def test_model_retry_receives_unchanged_input_after_mutating_failure() -> None:
+    attempts = 0
+
+    class MutatingFlakyModel:
+        async def complete(self, messages, available_tools):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                messages.clear()
+                available_tools.clear()
+                raise TransientOperationError("temporary provider failure")
+            assert len(messages) == 2
+            assert any(
+                isinstance(message, UserMessage) and message.content == "question"
+                for message in messages
+            )
+            return ModelResponse(content="recovered")
+
+    answer = _run(
+        _run_agent(
+            "question",
+            MutatingFlakyModel(),
+            {},
+            retry_policy=RetryPolicy(
+                max_attempts=2,
+                initial_delay_seconds=0,
+                max_delay_seconds=0,
+            ),
+        )
+    )
+
+    assert answer == "recovered"
+    assert attempts == 2
+
+
+@pytest.mark.parametrize(
+    "error_type",
+    [PermanentOperationError, ValueError],
+)
+def test_model_does_not_retry_permanent_or_unclassified_failures(
+    error_type: type[Exception],
+) -> None:
+    attempts = 0
+
+    class FailingModel:
+        async def complete(self, messages, available_tools):
+            nonlocal attempts
+            attempts += 1
+            raise error_type("failure")
+
+    with pytest.raises(error_type):
+        _run(
+            _run_agent(
+                "question",
+                FailingModel(),
+                {},
+                retry_policy=RetryPolicy(max_attempts=3),
+            )
+        )
+    assert attempts == 1
+
+
+def test_model_retry_attempt_limit_is_enforced() -> None:
+    attempts = 0
+
+    class AlwaysTransientModel:
+        async def complete(self, messages, available_tools):
+            nonlocal attempts
+            attempts += 1
+            raise TransientOperationError("temporary provider failure")
+
+    with pytest.raises(TransientOperationError):
+        _run(
+            _run_agent(
+                "question",
+                AlwaysTransientModel(),
+                {},
+                retry_policy=RetryPolicy(
+                    max_attempts=2,
+                    initial_delay_seconds=0,
+                    max_delay_seconds=0,
+                ),
+            )
+        )
+    assert attempts == 2
+
+
+def test_retry_backoff_doubles_and_stops_at_configured_cap(monkeypatch) -> None:
+    delays: list[float] = []
+    attempts = 0
+
+    async def fake_sleep(delay: float) -> None:
+        delays.append(delay)
+
+    async def operation() -> str:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 4:
+            raise TransientOperationError("temporary failure")
+        return "recovered"
+
+    monkeypatch.setattr("asyncio.sleep", fake_sleep)
+    result = asyncio.run(
+        retry_operation(
+            operation,
+            RetryPolicy(
+                max_attempts=4,
+                initial_delay_seconds=0.01,
+                max_delay_seconds=0.015,
+            ),
+            safe_to_retry=True,
+        )
+    )
+
+    assert result == "recovered"
+    assert delays == [0.01, 0.015, 0.015]
+
+
+def test_idempotent_tool_reuses_key_for_transient_retry() -> None:
+    received_keys: list[str | None] = []
+
+    async def flaky_tool(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
+        received_keys.append(idempotency_key)
+        if len(received_keys) == 1:
+            raise TransientOperationError("temporary tool failure")
+        return "recovered"
+
+    tool = _tool_with_run(flaky_tool, supports_idempotency=True)
+    result = _run(
+        _execute_tool(
+            ToolCall("call-1", "echo", {"value": "text"}),
+            {"echo": tool},
+            retry_policy=RetryPolicy(
+                max_attempts=2,
+                initial_delay_seconds=0,
+                max_delay_seconds=0,
+            ),
+            idempotency_key="request-42",
+        )
+    )
+
+    assert result == "recovered"
+    assert len(received_keys) == 2
+    assert received_keys[0] is not None
+    assert received_keys[0] == received_keys[1]
+    assert len(received_keys[0]) == 64
+
+
+def test_agent_tool_retry_reuses_a_call_scoped_idempotency_key() -> None:
+    received_keys: list[str | None] = []
+
+    async def flaky_tool(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
+        received_keys.append(idempotency_key)
+        if len(received_keys) == 1:
+            raise TransientOperationError("temporary tool failure")
+        return "tool result"
+
+    tool = _tool_with_run(flaky_tool, supports_idempotency=True)
+
+    class ToolThenAnswerModel:
+        async def complete(self, messages, available_tools):
+            if not any(isinstance(message, ToolResultMessage) for message in messages):
+                return ModelResponse(
+                    tool_calls=(ToolCall("call-1", "echo", {"value": "text"}),)
+                )
+            return ModelResponse(content="done")
+
+    answer = _run(
+        _run_agent(
+            "question",
+            ToolThenAnswerModel(),
+            {"echo": tool},
+            retry_policy=RetryPolicy(
+                max_attempts=2,
+                initial_delay_seconds=0,
+                max_delay_seconds=0,
+            ),
+            idempotency_key="agent-request-42",
+        )
+    )
+
+    assert answer == "done"
+    assert len(received_keys) == 2
+    assert received_keys[0] is not None
+    assert received_keys[0] == received_keys[1]
+
+
+@pytest.mark.parametrize(
+    ("supports_idempotency", "request_key"),
+    [(False, "request-42"), (True, None)],
+)
+def test_tool_retry_requires_idempotency_support_and_caller_key(
+    supports_idempotency: bool,
+    request_key: str | None,
+) -> None:
+    attempts = 0
+    received_keys: list[str | None] = []
+
+    async def failing_tool(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
+        nonlocal attempts
+        attempts += 1
+        received_keys.append(idempotency_key)
+        raise TransientOperationError("temporary tool failure")
+
+    tool = _tool_with_run(
+        failing_tool,
+        supports_idempotency=supports_idempotency,
+    )
+    with pytest.raises(TransientOperationError):
+        _run(
+            _execute_tool(
+                ToolCall("call-1", "echo", {"value": "text"}),
+                {"echo": tool},
+                retry_policy=RetryPolicy(
+                    max_attempts=3,
+                    initial_delay_seconds=0,
+                    max_delay_seconds=0,
+                ),
+                idempotency_key=request_key,
+            )
+        )
+
+    assert attempts == 1
+    assert received_keys == [None]
+
+
 def test_missing_capability_denies_tool_before_execution() -> None:
     was_called = False
 
-    async def run(arguments: dict[str, JsonValue]) -> str:
+    async def run(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         nonlocal was_called
         was_called = True
         return "unexpected"
@@ -349,7 +664,11 @@ def test_missing_capability_denies_tool_before_execution() -> None:
 def test_approval_is_required_and_denial_does_not_execute_direct_tool() -> None:
     was_called = False
 
-    async def run(arguments: dict[str, JsonValue]) -> str:
+    async def run(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         nonlocal was_called
         was_called = True
         return "unexpected"
@@ -384,7 +703,11 @@ def test_approval_is_required_and_denial_does_not_execute_direct_tool() -> None:
 def test_approved_tool_gets_only_an_isolated_argument_copy() -> None:
     received_arguments: list[str] = []
 
-    async def run(arguments: dict[str, JsonValue]) -> str:
+    async def run(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         value = arguments["value"]
         assert isinstance(value, str)
         received_arguments.append(value)
@@ -424,11 +747,19 @@ def test_approved_tool_gets_only_an_isolated_argument_copy() -> None:
 def test_denied_call_in_batch_prevents_all_tool_execution() -> None:
     executed: list[str] = []
 
-    async def run_public(arguments: dict[str, JsonValue]) -> str:
+    async def run_public(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         executed.append("public")
         return "public result"
 
-    async def run_private(arguments: dict[str, JsonValue]) -> str:
+    async def run_private(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         executed.append("private")
         return "private result"
 
@@ -483,7 +814,11 @@ def test_user_input_over_limit_is_rejected_before_model_call() -> None:
 def test_tool_call_budget_rejects_a_whole_batch_before_dispatch() -> None:
     calls = 0
 
-    async def run(arguments: dict[str, JsonValue]) -> str:
+    async def run(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         nonlocal calls
         calls += 1
         return "result"
@@ -514,7 +849,11 @@ def test_tool_call_budget_rejects_a_whole_batch_before_dispatch() -> None:
 def test_combined_tool_argument_size_is_bounded_before_dispatch() -> None:
     calls = 0
 
-    async def run(arguments: dict[str, JsonValue]) -> str:
+    async def run(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         nonlocal calls
         calls += 1
         return "result"
@@ -545,7 +884,11 @@ def test_combined_tool_argument_size_is_bounded_before_dispatch() -> None:
 def test_model_response_size_is_bounded_before_tool_dispatch() -> None:
     calls = 0
 
-    async def run(arguments: dict[str, JsonValue]) -> str:
+    async def run(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         nonlocal calls
         calls += 1
         return "result"
@@ -632,7 +975,11 @@ def test_model_timeout_raises_typed_failure_and_cancels_model() -> None:
 def test_tool_timeout_raises_typed_failure_and_cancels_tool() -> None:
     cancelled: list[bool] = []
 
-    async def hanging_tool(arguments: dict[str, JsonValue]) -> str:
+    async def hanging_tool(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
         try:
             await asyncio.Event().wait()
         finally:

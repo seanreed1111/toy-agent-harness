@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import json
 from collections.abc import Mapping
@@ -31,6 +32,10 @@ from intermediate_agentic_harness.policy import (
     Principal,
     authorize_tool_call,
 )
+from intermediate_agentic_harness.reliability import (
+    RetryPolicy,
+    retry_operation,
+)
 
 SYSTEM_PROMPT = (
     "Answer the user using the available tools when useful. "
@@ -43,6 +48,25 @@ def _is_async_callable(value: object) -> bool:
         return False
     return inspect.iscoroutinefunction(value) or inspect.iscoroutinefunction(
         getattr(value, "__call__", None)
+    )
+
+
+def _accepts_idempotency_key(value: object) -> bool:
+    try:
+        parameters = inspect.signature(value).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(
+        parameter.kind is inspect.Parameter.VAR_KEYWORD
+        or (
+            parameter.name == "idempotency_key"
+            and parameter.kind
+            in {
+                inspect.Parameter.KEYWORD_ONLY,
+                inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            }
+        )
+        for parameter in parameters
     )
 
 
@@ -81,6 +105,10 @@ def validate_tool_registry(available_tools: Mapping[str, Tool]) -> None:
             raise ValueError(f"Tool {key!r} has a non-callable executor.")
         if not _is_async_callable(tool.run):
             raise ValueError(f"Tool {key!r} executor must be asynchronous.")
+        if not _accepts_idempotency_key(tool.run):
+            raise ValueError(
+                f"Tool {key!r} executor must accept an idempotency_key keyword."
+            )
         if key != tool.spec.name:
             raise ValueError(
                 f"Tool registry key {key!r} does not match tool name "
@@ -114,12 +142,47 @@ async def _execute_tool(
     call: ToolCall,
     tool: Tool,
     limits: ExecutionLimits,
+    retry_policy: RetryPolicy,
+    idempotency_key: str | None,
 ) -> str:
-    result = await tool.run(deepcopy(call.arguments))
+    async def invoke() -> str:
+        return await tool.run(
+            deepcopy(call.arguments),
+            idempotency_key=idempotency_key,
+        )
+
+    result = await retry_operation(
+        invoke,
+        retry_policy,
+        safe_to_retry=tool.supports_idempotency and idempotency_key is not None,
+    )
     if not isinstance(result, str):
         raise TypeError(f"Tool {call.name!r} must return a string.")
     _check_size(result, limits.max_tool_result_bytes, "Tool result")
     return result
+
+
+def _validate_idempotency_key(idempotency_key: str | None) -> None:
+    if idempotency_key is not None and (
+        not isinstance(idempotency_key, str) or not idempotency_key.strip()
+    ):
+        raise ValueError("idempotency_key must be a non-empty string when provided.")
+
+
+def _scoped_idempotency_key(
+    idempotency_key: str | None,
+    call: ToolCall,
+    *,
+    step: int,
+) -> str | None:
+    if idempotency_key is None:
+        return None
+    material = json.dumps(
+        [idempotency_key, step, call.name, call.call_id],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(material).hexdigest()
 
 
 async def execute_tool(
@@ -129,12 +192,17 @@ async def execute_tool(
     principal: Principal,
     limits: ExecutionLimits | None = None,
     approval_handler: ApprovalHandler | None = None,
+    retry_policy: RetryPolicy = RetryPolicy(),
+    idempotency_key: str | None = None,
 ) -> str:
     execution_limits = ExecutionLimits() if limits is None else limits
     if not isinstance(execution_limits, ExecutionLimits):
         raise TypeError("limits must be an ExecutionLimits instance.")
+    if not isinstance(retry_policy, RetryPolicy):
+        raise TypeError("retry_policy must be a RetryPolicy instance.")
     if not isinstance(principal, Principal):
         raise TypeError("principal must be a Principal instance.")
+    _validate_idempotency_key(idempotency_key)
     validate_tool_registry(available_tools)
 
     timeout_scope = asyncio.timeout(execution_limits.timeout_seconds)
@@ -144,7 +212,15 @@ async def execute_tool(
             await authorize_tool_call(
                 principal, tool, call, approval_handler
             )
-            return await _execute_tool(call, tool, execution_limits)
+            return await _execute_tool(
+                call,
+                tool,
+                execution_limits,
+                retry_policy,
+                _scoped_idempotency_key(idempotency_key, call, step=0)
+                if tool.supports_idempotency
+                else None,
+            )
     except TimeoutError as error:
         if timeout_scope.expired():
             raise ExecutionTimeoutError(
@@ -161,6 +237,8 @@ async def run_agent(
     principal: Principal,
     limits: ExecutionLimits = ExecutionLimits(),
     approval_handler: ApprovalHandler | None = None,
+    retry_policy: RetryPolicy = RetryPolicy(),
+    idempotency_key: str | None = None,
 ) -> str:
     if not isinstance(user_request, str):
         raise ValueError("user_request must be a string.")
@@ -168,6 +246,9 @@ async def run_agent(
         raise TypeError("principal must be a Principal instance.")
     if not isinstance(limits, ExecutionLimits):
         raise TypeError("limits must be an ExecutionLimits instance.")
+    if not isinstance(retry_policy, RetryPolicy):
+        raise TypeError("retry_policy must be a RetryPolicy instance.")
+    _validate_idempotency_key(idempotency_key)
     _check_size(
         user_request,
         limits.max_user_input_bytes,
@@ -185,12 +266,23 @@ async def run_agent(
     timeout_scope = asyncio.timeout(limits.timeout_seconds)
     try:
         async with timeout_scope:
-            for _ in range(limits.max_steps):
+            for step in range(limits.max_steps):
                 tool_specs = [
                     ToolSpec.from_dict(tool.spec.to_dict())
                     for tool in available_tools.values()
                 ]
-                response = await model.complete(messages, tool_specs)
+
+                async def complete_model() -> ModelResponse:
+                    return await model.complete(
+                        deepcopy(messages),
+                        deepcopy(tool_specs),
+                    )
+
+                response = await retry_operation(
+                    complete_model,
+                    retry_policy,
+                    safe_to_retry=True,
+                )
                 if not isinstance(response, ModelResponse):
                     raise TypeError(
                         "Model.complete must return a ModelResponse."
@@ -239,7 +331,15 @@ async def run_agent(
 
                 messages.append(response_message)
                 for call, tool in zip(calls, prepared_tools):
-                    result = await _execute_tool(call, tool, limits)
+                    result = await _execute_tool(
+                        call,
+                        tool,
+                        limits,
+                        retry_policy,
+                        _scoped_idempotency_key(idempotency_key, call, step=step)
+                        if tool.supports_idempotency
+                        else None,
+                    )
                     tool_calls_used += 1
                     messages.append(
                         ToolResultMessage(call.call_id, call.name, result)

@@ -1,19 +1,19 @@
 # Intermediate Agentic Harness
 
-> **Phase:** 02 — Policy and safety
+> **Phase:** 03 — Reliability
 >
-> **Branch:** `phase-02-policy-safety`
+> **Branch:** `phase-03-reliability`
 >
-> **Deliverable:** Principal-aware tool authorization, approval hooks, and
-> least-privilege tool execution.
+> **Deliverable:** Typed operation failures, bounded safe retries, and
+> idempotency support for tools.
 >
-> **Exit condition:** Denied calls never execute; tools requiring approval run
-> only after approval.
+> **Exit condition:** Only explicitly transient failures are retried; tool
+> retries require declared idempotency support and a caller-provided key.
 >
 > **Status:** Complete
 
-Phase 02 builds on Phase 01's execution controls. The original implementation
-remains unchanged in `toy_agentic_harness`.
+Phase 03 builds on Phase 02's policy and safety controls. The original
+implementation remains unchanged in `toy_agentic_harness`.
 
 Requires Python 3.12 or newer. From the repository root:
 
@@ -24,6 +24,48 @@ uv run --extra dev python -m pytest tests/intermediate_agentic_harness
 ```
 
 The demo is scripted; it makes no LLM or network calls.
+
+## Phase 03 reliability
+
+### Why this is better for harness users
+
+- Temporary provider or tool outages can recover automatically, while
+  permanent and unclassified failures remain visible instead of being hidden
+  by broad exception handling.
+- Retries have a caller-configurable attempt and backoff ceiling and remain
+  inside Phase 01's overall deadline.
+- Side-effecting tools are not repeated by default. A tool retry happens only
+  when the tool explicitly supports idempotency and the caller supplies a key,
+  so repeated attempts can be recognized as the same operation.
+
+The harness cannot guarantee idempotency itself: a tool that declares support
+must durably deduplicate operations using the supplied key. Model retries may
+also incur provider charges, and retry backoff has no jitter.
+
+### Technical changes
+
+- Model and tool implementations can raise `TransientOperationError` for
+  known temporary failures or `PermanentOperationError` for known permanent
+  failures. Other exceptions propagate unchanged and are never retried.
+- `RetryPolicy` configures the maximum number of attempts and capped
+  exponential backoff. The default is three total attempts with delays starting
+  at 100 ms and capped at one second.
+- `run_agent` retries transient model failures. Tool retries additionally
+  require `Tool.supports_idempotency=True` and a caller-supplied
+  `idempotency_key`; the harness derives a stable per-call key from that value,
+  the model step, tool name, and tool call ID and reuses it on every attempt.
+- Direct `execute_tool` calls accept the same retry policy and idempotency key.
+  Authorization and approval still happen before tool execution.
+
+### Breaking changes in Phase 03
+
+- Every `Tool` must explicitly set `supports_idempotency`.
+- A tool executor must accept the keyword-only `idempotency_key: str | None`
+  argument. It must persist and honor non-`None` keys before declaring
+  idempotency support; accepting the argument alone is not sufficient.
+- Implementations opt into retries by raising `TransientOperationError`.
+  Existing exceptions and `PermanentOperationError` are not retried. No
+  compatibility adapter or broad exception-based retry is provided.
 
 ## Phase 02 policy and safety
 

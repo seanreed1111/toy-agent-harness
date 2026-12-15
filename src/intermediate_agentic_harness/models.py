@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable
 from dataclasses import dataclass, field
-from typing import Callable, Literal, Protocol, Sequence, TypeAlias
+from typing import Literal, Protocol, Sequence, TypeAlias
 
 
 JsonValue: TypeAlias = (
@@ -198,12 +197,24 @@ class ToolSpec:
         return cls(name, description, input_schema)
 
 
+class ToolRunner(Protocol):
+    async def __call__(
+        self,
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
+        """Run a tool and deduplicate side effects when a key is provided."""
+        ...
+
+
 @dataclass(frozen=True, slots=True)
 class Tool:
     spec: ToolSpec
-    run: Callable[[dict[str, JsonValue]], Awaitable[str]]
+    run: ToolRunner
     required_capabilities: frozenset[str]
     requires_approval: bool
+    supports_idempotency: bool
 
     def __post_init__(self) -> None:
         if not isinstance(self.required_capabilities, frozenset) or any(
@@ -213,6 +224,8 @@ class Tool:
             raise ValueError("required_capabilities must be a frozenset of names.")
         if not isinstance(self.requires_approval, bool):
             raise ValueError("requires_approval must be a boolean.")
+        if not isinstance(self.supports_idempotency, bool):
+            raise ValueError("supports_idempotency must be a boolean.")
 
 
 @dataclass(frozen=True, slots=True)

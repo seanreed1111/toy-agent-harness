@@ -1,10 +1,10 @@
 # Intermediate Agentic Harness: Assessment and Roadmap
 
-> **Status:** Phases 00 (contracts), 01 (execution controls), and 02 (policy
-> and safety) are implemented. Their branches are `phase-00-contracts`,
-> `phase-01-execution-controls`, and `phase-02-policy-safety`. Phases 3–6
-> remain planned. The original runnable toy harness remains unchanged in
-> `toy_agentic_harness`.
+> **Status:** Phases 00–03 (contracts, execution controls, policy and safety,
+> and reliability) are implemented on `phase-00-contracts`,
+> `phase-01-execution-controls`, `phase-02-policy-safety`, and
+> `phase-03-reliability`. Phases 4–6 remain planned. The original runnable toy
+> harness remains unchanged in `toy_agentic_harness`.
 
 This document reviews the current toy harness as it exists in the source,
 then proposes an incremental path toward a safer, more reliable, and more
@@ -316,7 +316,7 @@ what the phase implements.
 | 0. Contracts | Typed messages, structured tool calls with IDs, serializable tool schemas, explicit registry invariants | Invalid message/tool shapes are rejected before dispatch; round-trip serialization tests pass | **Complete** |
 | 1. Execution controls | Deadlines, bounded inputs/results, separate call/step budgets, cancellation strategy | Hung or over-budget model/tool operations terminate with a typed failure | **Complete** |
 | 2. Policy and safety | Principal-aware authorization, approval hooks, least-privilege execution boundary | Tests prove denied calls do not execute; high-risk operations require approval | **Complete** |
-| 3. Reliability | Typed errors, safe retry policy, idempotency support | Transient failures recover only where repetition is safe; permanent failures remain visible | Planned |
+| 3. Reliability | Typed errors, safe retry policy, idempotency support | Transient failures recover only where repetition is safe; permanent failures remain visible | **Complete** |
 | 4. Observability | Correlated structured events, metrics, redaction | A run can be diagnosed without logging secrets or full sensitive prompts | Planned |
 | 5. State and retrieval | Explicit state lifecycle, context budgets, sourced retrieval results | Retention/isolation tests and retrieval-quality evaluations pass | Planned |
 | 6. Provider and evaluation | Provider adapter contract, integration suite, golden evaluation set | Adapter behavior and answer quality are measured across success and failure cases | Planned |
@@ -382,6 +382,35 @@ direct execution, and batch preflight.
 
 This phase does not provide an operating-system sandbox or lower the host
 process's privileges.
+
+### Why Phase 03 is better for harness users
+
+Known temporary dependency failures can recover without hiding permanent or
+unclassified errors. Bounded retries reduce unnecessary user-visible failures,
+while requiring explicit idempotency support and a caller key prevents the
+harness from blindly repeating side-effecting tool calls.
+
+### Phase 03 implementation
+
+Model and tool implementations classify known temporary and permanent
+failures with `TransientOperationError` and `PermanentOperationError`.
+`RetryPolicy` sets a maximum attempt count and capped exponential backoff;
+only transient failures are considered for retry. Model calls use that policy
+directly. Tool calls are retried only when the tool declares
+`supports_idempotency=True` and the caller supplies an idempotency key. The
+harness scopes that key to the model step, tool name, and tool-call ID, then
+reuses it for every attempt. Direct tool execution accepts the same policy and
+key.
+
+Unclassified exceptions propagate without retry. A tool's idempotency
+declaration is a contract, not an enforcement mechanism: the tool must
+durably recognize its supplied keys. Retries do not add jitter and can still
+consume provider charges for model requests.
+
+This phase intentionally changes the tool executor signature to accept a
+keyword-only `idempotency_key` and requires an explicit
+`supports_idempotency` declaration. No compatibility shim makes older
+executors appear idempotent.
 
 Phases can overlap when there is a concrete use case, but do not add a provider
 or powerful tool before defining the contracts and policy boundary it must

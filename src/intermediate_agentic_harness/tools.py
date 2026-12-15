@@ -8,7 +8,11 @@ NOTES = (
 _IGNORED_QUERY_WORDS = frozenset({"when", "is", "the", "a", "an", "for", "of"})
 
 
-async def search_notes(arguments: dict[str, JsonValue]) -> str:
+async def search_notes(
+    arguments: dict[str, JsonValue],
+    *,
+    idempotency_key: str | None,
+) -> str:
     query = arguments["query"]
     if not isinstance(query, str):
         raise ValueError("query must be a string.")
@@ -43,5 +47,6 @@ def create_demo_tools() -> dict[str, Tool]:
             run=search_notes,
             required_capabilities=frozenset({"notes:read"}),
             requires_approval=False,
+            supports_idempotency=False,
         )
     }

@@ -21,6 +21,7 @@ from intermediate_agentic_harness.models import (
     SystemMessage,
     Tool,
     ToolCall,
+    ToolRunner,
     ToolResultMessage,
     ToolSpec,
     UserMessage,
@@ -36,6 +37,12 @@ from intermediate_agentic_harness.policy import (
     AuthorizationDeniedError,
     AuthorizationError,
     Principal,
+)
+from intermediate_agentic_harness.reliability import (
+    OperationError,
+    PermanentOperationError,
+    RetryPolicy,
+    TransientOperationError,
 )
 from intermediate_agentic_harness.tools import create_demo_tools
 
@@ -57,12 +64,17 @@ __all__ = [
     "Message",
     "Model",
     "ModelResponse",
+    "OperationError",
+    "PermanentOperationError",
     "Principal",
+    "RetryPolicy",
     "SystemMessage",
     "Tool",
     "ToolCall",
+    "ToolRunner",
     "ToolResultMessage",
     "ToolSpec",
+    "TransientOperationError",
     "UserMessage",
     "create_demo_tools",
     "execute_tool",
