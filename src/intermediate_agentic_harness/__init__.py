@@ -1,4 +1,10 @@
 from intermediate_agentic_harness.demo_model import DemoModel
+from intermediate_agentic_harness.execution import (
+    ExecutionError,
+    ExecutionLimitExceededError,
+    ExecutionLimits,
+    ExecutionTimeoutError,
+)
 from intermediate_agentic_harness.harness import (
     execute_tool,
     run_agent,
@@ -29,6 +35,10 @@ __all__ = [
     "AssistantMessage",
     "AssistantToolCallMessage",
     "DemoModel",
+    "ExecutionError",
+    "ExecutionLimitExceededError",
+    "ExecutionLimits",
+    "ExecutionTimeoutError",
     "JsonSchema",
     "JsonValue",
     "Message",

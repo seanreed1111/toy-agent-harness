@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable
 from dataclasses import dataclass, field
 from typing import Callable, Literal, Protocol, Sequence, TypeAlias
 
@@ -200,7 +201,7 @@ class ToolSpec:
 @dataclass(frozen=True, slots=True)
 class Tool:
     spec: ToolSpec
-    run: Callable[[dict[str, JsonValue]], str]
+    run: Callable[[dict[str, JsonValue]], Awaitable[str]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -298,7 +299,7 @@ class ModelResponse:
 
 
 class Model(Protocol):
-    def complete(
+    async def complete(
         self,
         messages: Sequence[Message],
         available_tools: Sequence[ToolSpec],

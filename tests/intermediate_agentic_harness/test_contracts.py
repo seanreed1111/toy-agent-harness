@@ -1,4 +1,5 @@
-from collections.abc import Callable
+import asyncio
+from collections.abc import Awaitable, Callable
 from typing import cast
 
 import pytest
@@ -7,6 +8,9 @@ from intermediate_agentic_harness import (
     AssistantMessage,
     AssistantToolCallMessage,
     DemoModel,
+    ExecutionLimitExceededError,
+    ExecutionLimits,
+    ExecutionTimeoutError,
     JsonValue,
     ModelResponse,
     SystemMessage,
@@ -24,7 +28,16 @@ from intermediate_agentic_harness import (
 )
 
 
+def _run(coro: Awaitable[str]) -> str:
+    return asyncio.run(coro)
+
+
 def _echo_tool(name: str = "echo") -> Tool:
+    async def echo(arguments: dict[str, JsonValue]) -> str:
+        value = arguments["value"]
+        assert isinstance(value, str)
+        return value
+
     return Tool(
         spec=ToolSpec(
             name=name,
@@ -36,15 +49,17 @@ def _echo_tool(name: str = "echo") -> Tool:
                 "additionalProperties": False,
             },
         ),
-        run=lambda arguments: arguments["value"],
+        run=echo,
     )
 
 
 def test_demo_model_preserves_toy_round_trip_behavior() -> None:
-    answer = run_agent(
-        "When is version 2.4 planned?",
-        model=DemoModel(),
-        available_tools=create_demo_tools(),
+    answer = _run(
+        run_agent(
+            "When is version 2.4 planned?",
+            model=DemoModel(),
+            available_tools=create_demo_tools(),
+        )
     )
 
     assert answer == "According to the notes: Version 2.4 is planned for 2026-09-10."
@@ -108,7 +123,7 @@ def test_message_deserialization_rejects_role_shape_mismatch() -> None:
 def test_schema_rejects_bad_types_and_extras_before_execution() -> None:
     was_called = False
 
-    def run(arguments: dict[str, JsonValue]) -> str:
+    async def run(arguments: dict[str, JsonValue]) -> str:
         nonlocal was_called
         was_called = True
         return "unexpected"
@@ -128,45 +143,60 @@ def test_schema_rejects_bad_types_and_extras_before_execution() -> None:
     )
 
     with pytest.raises(ValueError, match="must be a JSON string"):
-        execute_tool(ToolCall("call-1", "typed", {"value": 7}), {"typed": tool})
+        _run(
+            execute_tool(
+                ToolCall("call-1", "typed", {"value": 7}),
+                {"typed": tool},
+            )
+        )
     assert not was_called
 
     with pytest.raises(ValueError, match="unexpected properties"):
-        execute_tool(
-            ToolCall("call-2", "typed", {"value": "ok", "extra": "no"}),
-            {"typed": tool},
+        _run(
+            execute_tool(
+                ToolCall("call-2", "typed", {"value": "ok", "extra": "no"}),
+                {"typed": tool},
+            )
         )
     assert not was_called
 
 
 def test_tool_registry_key_must_match_spec_name_before_model_call() -> None:
     class UnusedModel:
-        def complete(self, messages, available_tools):
+        async def complete(self, messages, available_tools):
             pytest.fail("Registry validation must happen before model execution.")
 
     with pytest.raises(ValueError, match="does not match tool name"):
-        run_agent("question", UnusedModel(), {"wrong": _echo_tool("echo")})
+        _run(run_agent("question", UnusedModel(), {"wrong": _echo_tool("echo")}))
 
 
 def test_tool_registry_rejects_non_callable_executor_before_model_call() -> None:
     class UnusedModel:
-        def complete(self, messages, available_tools):
+        async def complete(self, messages, available_tools):
             pytest.fail("Registry validation must happen before model execution.")
 
     tool = _echo_tool()
     invalid_tool = Tool(
         spec=tool.spec,
-        run=cast(Callable[[dict[str, JsonValue]], str], None),
+        run=cast(Callable[[dict[str, JsonValue]], Awaitable[str]], None),
     )
 
     with pytest.raises(ValueError, match="non-callable executor"):
-        run_agent("question", UnusedModel(), {"echo": invalid_tool})
+        _run(run_agent("question", UnusedModel(), {"echo": invalid_tool}))
+
+
+def test_tool_registry_rejects_synchronous_executor() -> None:
+    tool = _echo_tool()
+    sync_tool = Tool(spec=tool.spec, run=lambda arguments: "not async")
+
+    with pytest.raises(ValueError, match="must be asynchronous"):
+        validate_tool_registry({"echo": sync_tool})
 
 
 def test_model_cannot_mutate_the_registry_schema_through_its_copy() -> None:
     was_called = False
 
-    def run(arguments: dict[str, JsonValue]) -> str:
+    async def run(arguments: dict[str, JsonValue]) -> str:
         nonlocal was_called
         was_called = True
         return "unexpected"
@@ -174,20 +204,22 @@ def test_model_cannot_mutate_the_registry_schema_through_its_copy() -> None:
     tool = Tool(spec=_echo_tool().spec, run=run)
 
     class MutatingModel:
-        def complete(self, messages, available_tools):
-            available_tools[0].input_schema["properties"]["value"]["type"] = "number"
+        async def complete(self, messages, available_tools):
+            available_tools[0].input_schema["properties"]["value"]["type"] = (
+                "number"
+            )
             return ModelResponse(
                 tool_calls=(ToolCall("call-1", "echo", {"value": 7}),)
             )
 
     with pytest.raises(ValueError, match="must be a JSON string"):
-        run_agent("question", MutatingModel(), {"echo": tool})
+        _run(run_agent("question", MutatingModel(), {"echo": tool}))
     assert not was_called
 
 
 def test_multiple_tool_calls_keep_result_ids_correlated() -> None:
     class TwoCallModel:
-        def complete(self, messages, available_tools):
+        async def complete(self, messages, available_tools):
             if len(messages) == 2:
                 return ModelResponse(
                     tool_calls=(
@@ -205,9 +237,257 @@ def test_multiple_tool_calls_keep_result_ids_correlated() -> None:
             ] == [("call-1", "first"), ("call-2", "second")]
             return ModelResponse(content="done")
 
-    assert run_agent("question", TwoCallModel(), {"echo": _echo_tool()}) == "done"
+    assert _run(run_agent("question", TwoCallModel(), {"echo": _echo_tool()})) == (
+        "done"
+    )
 
 
 def test_execute_tool_rejects_unknown_tool() -> None:
     with pytest.raises(ValueError, match="Unknown tool"):
-        execute_tool(ToolCall("call-1", "missing", {}), create_demo_tools())
+        _run(execute_tool(ToolCall("call-1", "missing", {}), create_demo_tools()))
+
+
+def test_user_input_limit_uses_utf8_bytes_and_rejects_before_model_call() -> None:
+    class AnswerModel:
+        async def complete(self, messages, available_tools):
+            return ModelResponse(content="accepted")
+
+    limits = ExecutionLimits(max_user_input_bytes=2)
+    assert _run(run_agent("é", AnswerModel(), {}, limits=limits)) == "accepted"
+
+
+def test_user_input_over_limit_is_rejected_before_model_call() -> None:
+    class UnusedModel:
+        async def complete(self, messages, available_tools):
+            pytest.fail("An oversized request must be rejected before model execution.")
+
+    with pytest.raises(ExecutionLimitExceededError, match="User request"):
+        _run(
+            run_agent(
+                "éé",
+                UnusedModel(),
+                {},
+                limits=ExecutionLimits(max_user_input_bytes=3),
+            )
+        )
+
+
+def test_tool_call_budget_rejects_a_whole_batch_before_dispatch() -> None:
+    calls = 0
+
+    async def run(arguments: dict[str, JsonValue]) -> str:
+        nonlocal calls
+        calls += 1
+        return "result"
+
+    tool = Tool(spec=_echo_tool().spec, run=run)
+
+    class TwoCallModel:
+        async def complete(self, messages, available_tools):
+            return ModelResponse(
+                tool_calls=(
+                    ToolCall("call-1", "echo", {"value": "first"}),
+                    ToolCall("call-2", "echo", {"value": "second"}),
+                )
+            )
+
+    with pytest.raises(ExecutionLimitExceededError, match="tool calls"):
+        _run(
+            run_agent(
+                "question",
+                TwoCallModel(),
+                {"echo": tool},
+                limits=ExecutionLimits(max_tool_calls=1),
+            )
+        )
+    assert calls == 0
+
+
+def test_combined_tool_argument_size_is_bounded_before_dispatch() -> None:
+    calls = 0
+
+    async def run(arguments: dict[str, JsonValue]) -> str:
+        nonlocal calls
+        calls += 1
+        return "result"
+
+    tool = Tool(spec=_echo_tool().spec, run=run)
+
+    class TwoCallModel:
+        async def complete(self, messages, available_tools):
+            return ModelResponse(
+                tool_calls=(
+                    ToolCall("call-1", "echo", {"value": "first"}),
+                    ToolCall("call-2", "echo", {"value": "second"}),
+                )
+            )
+
+    with pytest.raises(ExecutionLimitExceededError, match="Combined tool arguments"):
+        _run(
+            run_agent(
+                "question",
+                TwoCallModel(),
+                {"echo": tool},
+                limits=ExecutionLimits(max_tool_arguments_bytes=20),
+            )
+        )
+    assert calls == 0
+
+
+def test_model_response_size_is_bounded_before_tool_dispatch() -> None:
+    calls = 0
+
+    async def run(arguments: dict[str, JsonValue]) -> str:
+        nonlocal calls
+        calls += 1
+        return "result"
+
+    tool = Tool(spec=_echo_tool().spec, run=run)
+
+    class LargeCallIdModel:
+        async def complete(self, messages, available_tools):
+            return ModelResponse(
+                tool_calls=(
+                    ToolCall("x" * 100, "echo", {"value": "small"}),
+                )
+            )
+
+    with pytest.raises(ExecutionLimitExceededError, match="Model response"):
+        _run(
+            run_agent(
+                "question",
+                LargeCallIdModel(),
+                {"echo": tool},
+                limits=ExecutionLimits(max_model_response_bytes=64),
+            )
+        )
+    assert calls == 0
+
+
+def test_tool_result_and_model_answer_sizes_are_bounded() -> None:
+    class ToolModel:
+        async def complete(self, messages, available_tools):
+            return ModelResponse(
+                tool_calls=(ToolCall("call-1", "echo", {"value": "four"}),)
+            )
+
+    with pytest.raises(ExecutionLimitExceededError, match="Tool result"):
+        _run(
+            run_agent(
+                "question",
+                ToolModel(),
+                {"echo": _echo_tool()},
+                limits=ExecutionLimits(max_tool_result_bytes=3),
+            )
+        )
+
+    class AnswerModel:
+        async def complete(self, messages, available_tools):
+            return ModelResponse(content="four")
+
+    with pytest.raises(ExecutionLimitExceededError, match="Model answer"):
+        _run(
+            run_agent(
+                "question",
+                AnswerModel(),
+                {},
+                limits=ExecutionLimits(max_answer_bytes=3),
+            )
+        )
+
+
+def test_model_timeout_raises_typed_failure_and_cancels_model() -> None:
+    started = asyncio.Event()
+    cancelled: list[bool] = []
+
+    class HangingModel:
+        async def complete(self, messages, available_tools):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.append(True)
+
+    with pytest.raises(ExecutionTimeoutError, match="Agent execution"):
+        _run(
+            run_agent(
+                "question",
+                HangingModel(),
+                {},
+                limits=ExecutionLimits(timeout_seconds=0.01),
+            )
+        )
+    assert started.is_set()
+    assert cancelled == [True]
+
+
+def test_tool_timeout_raises_typed_failure_and_cancels_tool() -> None:
+    cancelled: list[bool] = []
+
+    async def hanging_tool(arguments: dict[str, JsonValue]) -> str:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.append(True)
+
+    tool = Tool(spec=_echo_tool().spec, run=hanging_tool)
+
+    class ToolModel:
+        async def complete(self, messages, available_tools):
+            return ModelResponse(
+                tool_calls=(ToolCall("call-1", "echo", {"value": "text"}),)
+            )
+
+    with pytest.raises(ExecutionTimeoutError, match="Agent execution"):
+        _run(
+            run_agent(
+                "question",
+                ToolModel(),
+                {"echo": tool},
+                limits=ExecutionLimits(timeout_seconds=0.01),
+            )
+        )
+    assert cancelled == [True]
+
+
+def test_external_cancellation_propagates_and_cancels_model() -> None:
+    cancelled: list[bool] = []
+    started = asyncio.Event()
+
+    class HangingModel:
+        async def complete(self, messages, available_tools):
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.append(True)
+
+    async def cancel_run() -> None:
+        task = asyncio.create_task(run_agent("question", HangingModel(), {}))
+        await started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(cancel_run())
+    assert cancelled == [True]
+
+
+def test_step_budget_is_separate_from_tool_call_budget() -> None:
+    class ToolLoopModel:
+        async def complete(self, messages, available_tools):
+            return ModelResponse(
+                tool_calls=(
+                    ToolCall(f"call-{len(messages)}", "echo", {"value": "text"}),
+                )
+            )
+
+    with pytest.raises(ExecutionLimitExceededError, match="steps"):
+        _run(
+            run_agent(
+                "question",
+                ToolLoopModel(),
+                {"echo": _echo_tool()},
+                limits=ExecutionLimits(max_steps=1, max_tool_calls=2),
+            )
+        )

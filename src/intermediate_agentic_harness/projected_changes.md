@@ -1,8 +1,9 @@
 # Intermediate Agentic Harness: Assessment and Roadmap
 
-> **Status:** Phase 00 (contracts) is implemented in this package on branch
-> `phase-00-contracts`. Phases 1–6 remain planned. The original runnable toy
-> harness remains unchanged in `toy_agentic_harness`.
+> **Status:** Phases 00 (contracts) and 01 (execution controls) are implemented
+> in this package. Phase 00 is on `phase-00-contracts`; Phase 01 is on
+> `phase-01-execution-controls`. Phases 2–6 remain planned. The original
+> runnable toy harness remains unchanged in `toy_agentic_harness`.
 
 This document reviews the current toy harness as it exists in the source,
 then proposes an incremental path toward a safer, more reliable, and more
@@ -304,11 +305,15 @@ and data that policy allows.
 
 Do not try to solve every production concern in one rewrite. Add a
 deterministic step, tests, and a clear acceptance condition for each phase.
+For Phase 01 onward, document why each completed phase is better for harness
+users before describing its technical implementation. Tie the benefit to
+observable behavior and state any limitations; do not imply guarantees beyond
+what the phase implements.
 
 | Phase | Deliverable | Exit condition | Status |
 | --- | --- | --- | --- |
 | 0. Contracts | Typed messages, structured tool calls with IDs, serializable tool schemas, explicit registry invariants | Invalid message/tool shapes are rejected before dispatch; round-trip serialization tests pass | **Complete** |
-| 1. Execution controls | Deadlines, bounded inputs/results, separate call/step budgets, cancellation strategy | Hung or over-budget model/tool operations terminate with a typed failure | Planned |
+| 1. Execution controls | Deadlines, bounded inputs/results, separate call/step budgets, cancellation strategy | Hung or over-budget model/tool operations terminate with a typed failure | **Complete** |
 | 2. Policy and safety | Principal-aware authorization, approval hooks, least-privilege execution boundary | Tests prove denied calls do not execute; high-risk operations require approval | Planned |
 | 3. Reliability | Typed errors, safe retry policy, idempotency support | Transient failures recover only where repetition is safe; permanent failures remain visible | Planned |
 | 4. Observability | Correlated structured events, metrics, redaction | A run can be diagnosed without logging secrets or full sensitive prompts | Planned |
@@ -330,6 +335,24 @@ invariants, the deterministic demo, and multiple correlated tool results.
 This phase intentionally does not claim complete JSON Schema compliance or
 implement the later execution, authorization, reliability, observability,
 state, retrieval, or provider phases.
+
+### Phase 01 implementation
+
+Model and tool execution now use async contracts, allowing `run_agent` to
+cancel awaited work when its overall deadline expires. `ExecutionLimits`
+defines that deadline, the model-step and tool-call budgets, and UTF-8 byte
+limits for user requests, serialized model responses, combined tool arguments,
+final answers, and tool results. Timeout and limit failures use
+`ExecutionTimeoutError` and `ExecutionLimitExceededError`; caller cancellation
+propagates unchanged. Focused tests cover cancellation, budget boundaries, and
+size rejection before dispatch.
+
+This is an intentional breaking change to the intermediate package:
+`run_agent` and `execute_tool` are async, model/tool implementations must be
+async, and `max_steps` is configured through `ExecutionLimits` rather than a
+separate `run_agent` argument. No synchronous compatibility wrappers are
+provided. Async implementations must not block the event loop or suppress
+cancellation; Python cannot forcibly terminate non-cooperative code.
 
 Phases can overlap when there is a concrete use case, but do not add a provider
 or powerful tool before defining the contracts and policy boundary it must

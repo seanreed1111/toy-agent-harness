@@ -13,7 +13,7 @@ from intermediate_agentic_harness.models import (
 class DemoModel:
     """A deterministic stand-in for a language model; it makes no API calls."""
 
-    def complete(
+    async def complete(
         self,
         messages: Sequence[Message],
         available_tools: Sequence[ToolSpec],

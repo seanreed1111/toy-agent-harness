@@ -8,7 +8,7 @@ NOTES = (
 _IGNORED_QUERY_WORDS = frozenset({"when", "is", "the", "a", "an", "for", "of"})
 
 
-def search_notes(arguments: dict[str, JsonValue]) -> str:
+async def search_notes(arguments: dict[str, JsonValue]) -> str:
     query = arguments["query"]
     if not isinstance(query, str):
         raise ValueError("query must be a string.")
