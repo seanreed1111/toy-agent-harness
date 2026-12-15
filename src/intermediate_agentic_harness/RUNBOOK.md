@@ -13,6 +13,8 @@ provider response metadata and an offline adapter/evaluation suite.
 
 The included demo and Phase 6 test adapter are deterministic. Neither sends
 requests to a model provider or needs credentials.
+For the provider integration plan, model ID notes, and real-model test
+sequence, see the [real LLM testing guide](REAL_LLM_TESTING_GUIDE.md).
 
 ## 1. Set up the project
 

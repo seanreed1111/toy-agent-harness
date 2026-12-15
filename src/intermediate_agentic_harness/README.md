@@ -26,7 +26,9 @@ uv run --extra dev python -m pytest tests/intermediate_agentic_harness
 
 The demo is scripted; it makes no LLM or network calls.
 For step-by-step setup, provider-adapter guidance, evaluation, and
-troubleshooting, see the [runbook](RUNBOOK.md).
+troubleshooting, see the [runbook](RUNBOOK.md). For the plan to connect a
+real provider and model, see the
+[real LLM testing guide](REAL_LLM_TESTING_GUIDE.md).
 
 ## Phase 06 provider contract and evaluation
 
