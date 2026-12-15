@@ -14,6 +14,9 @@ class ExecutionLimits:
     max_tool_arguments_bytes: int = 16_384
     max_answer_bytes: int = 65_536
     max_tool_result_bytes: int = 65_536
+    max_context_bytes: int = 131_072
+    max_retrieval_context_bytes: int = 16_384
+    max_retrieval_results: int = 5
 
     def __post_init__(self) -> None:
         if (
@@ -41,6 +44,9 @@ class ExecutionLimits:
             "max_tool_arguments_bytes",
             "max_answer_bytes",
             "max_tool_result_bytes",
+            "max_context_bytes",
+            "max_retrieval_context_bytes",
+            "max_retrieval_results",
         ):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 1:

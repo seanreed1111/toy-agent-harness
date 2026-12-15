@@ -45,6 +45,17 @@ from intermediate_agentic_harness.reliability import (
     RetryPolicy,
     TransientOperationError,
 )
+from intermediate_agentic_harness.retrieval import (
+    InMemoryRetriever,
+    RetrievedSource,
+    Retriever,
+    SourceDocument,
+)
+from intermediate_agentic_harness.state import (
+    ConversationTurn,
+    InMemorySessionStore,
+    SessionStore,
+)
 from intermediate_agentic_harness.tools import create_demo_tools
 
 __all__ = [
@@ -64,6 +75,8 @@ __all__ = [
     "JsonSchema",
     "JsonValue",
     "HarnessEvent",
+    "InMemoryRetriever",
+    "InMemorySessionStore",
     "Message",
     "Model",
     "ModelResponse",
@@ -71,6 +84,11 @@ __all__ = [
     "PermanentOperationError",
     "Principal",
     "RetryPolicy",
+    "RetrievedSource",
+    "Retriever",
+    "SessionStore",
+    "ConversationTurn",
+    "SourceDocument",
     "SystemMessage",
     "Tool",
     "ToolCall",

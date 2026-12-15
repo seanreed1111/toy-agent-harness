@@ -1,9 +1,10 @@
 # Intermediate Agentic Harness: Assessment and Roadmap
 
-> **Status:** Phases 00–04 (contracts, execution controls, policy and safety,
-> reliability, and observability) are implemented on `phase-00-contracts`,
-> `phase-01-execution-controls`, `phase-02-policy-safety`, and
-> `phase-03-reliability`, and `phase-04-observability`. Phases 5–6 remain
+> **Status:** Phases 00–05 (contracts, execution controls, policy and safety,
+> reliability, observability, and state/retrieval) are implemented on
+> `phase-00-contracts`, `phase-01-execution-controls`,
+> `phase-02-policy-safety`, `phase-03-reliability`,
+> `phase-04-observability`, and `phase-05-state-retrieval`. Phase 6 remains
 > planned. The original runnable toy harness remains unchanged in
 > `toy_agentic_harness`.
 
@@ -319,7 +320,7 @@ what the phase implements.
 | 2. Policy and safety | Principal-aware authorization, approval hooks, least-privilege execution boundary | Tests prove denied calls do not execute; high-risk operations require approval | **Complete** |
 | 3. Reliability | Typed errors, safe retry policy, idempotency support | Transient failures recover only where repetition is safe; permanent failures remain visible | **Complete** |
 | 4. Observability | Correlated structured events, metrics, redaction | A run can be diagnosed without logging secrets or full sensitive prompts | **Complete** |
-| 5. State and retrieval | Explicit state lifecycle, context budgets, sourced retrieval results | Retention/isolation tests and retrieval-quality evaluations pass | Planned |
+| 5. State and retrieval | Explicit state lifecycle, context budgets, sourced retrieval results | Retention/isolation tests and retrieval-quality evaluations pass | **Complete** |
 | 6. Provider and evaluation | Provider adapter contract, integration suite, golden evaluation set | Adapter behavior and answer quality are measured across success and failure cases | Planned |
 
 ### Phase 00 implementation
@@ -443,6 +444,47 @@ This phase adds optional keyword-only parameters without changing existing
 call sites. It does not include a storage/export backend, retention policy,
 metrics aggregation, or provider-specific usage/request metadata; those remain
 application or later-phase responsibilities.
+
+### Why Phase 05 is better for harness users
+
+Applications can build multi-turn experiences while keeping sessions scoped
+to their trusted principal, and can apply a byte ceiling to each model request.
+When stored context grows, the harness removes whole older turns instead of
+silently truncating data. Source-attributed retrieval results let applications
+show which evidence informed an answer and reject oversized retrieval output
+before it reaches a model.
+
+### Phase 05 implementation
+
+`run_agent` accepts optional `session_id` and async `SessionStore` arguments.
+The included `InMemorySessionStore` separates records by session and principal,
+expires records after a configured retention interval, and supports explicit
+deletion. Only complete turns ending in a successful assistant answer are
+stored. `ExecutionLimits.max_context_bytes` applies to serialized messages and
+tool specifications; if needed, oldest complete stored turns are removed until
+the request fits. The system prompt and current turn are never truncated, and
+an oversized current turn raises `ExecutionLimitExceededError`.
+
+An optional async `Retriever` returns typed `RetrievedSource` records carrying
+a source ID, excerpt, and relevance score. `InMemoryRetriever` implements a
+stable token-coverage ranking baseline. The harness validates result shape and
+unique source IDs, caps result count and rendered bytes, and labels excerpts as
+untrusted evidence in the model context. Focused tests measure ranking on a
+small query/corpus set and verify source attribution and size enforcement.
+
+The bundled session store is process-local and non-durable. Applications
+providing a store must enforce ownership, atomic writes, retention/deletion,
+and per-session concurrency. Persisted turns can contain prompts, tool results,
+and retrieved evidence; only successful turns are saved, and external tool
+effects are not rolled back if a later operation fails. Expiry is measured
+from the last save, with stale in-memory records purged lazily during store
+operations; applications must serialize concurrent runs for the same session.
+The built-in retriever is not suitable as a general search engine and performs
+no source-level authorization; applications must filter results before
+returning them.
+
+Phase 05 adds optional arguments and limits without breaking existing call
+sites. It adds no compatibility shim or implicit durable backend.
 
 Phases can overlap when there is a concrete use case, but do not add a provider
 or powerful tool before defining the contracts and policy boundary it must

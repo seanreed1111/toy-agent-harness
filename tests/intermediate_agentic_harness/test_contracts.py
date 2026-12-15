@@ -17,12 +17,17 @@ from intermediate_agentic_harness import (
     ExecutionTimeoutError,
     EventHandler,
     HarnessEvent,
+    InMemoryRetriever,
+    InMemorySessionStore,
     JsonValue,
     Model,
     ModelResponse,
     PermanentOperationError,
     Principal,
     RetryPolicy,
+    Retriever,
+    SessionStore,
+    SourceDocument,
     SystemMessage,
     Tool,
     ToolCall,
@@ -31,6 +36,7 @@ from intermediate_agentic_harness import (
     ToolSpec,
     TransientOperationError,
     UserMessage,
+    ConversationTurn,
     create_demo_tools,
     execute_tool,
     messages_from_json,
@@ -60,6 +66,9 @@ def _run_agent(
     idempotency_key: str | None = None,
     run_id: str | None = None,
     event_handler: EventHandler | None = None,
+    session_id: str | None = None,
+    session_store: SessionStore | None = None,
+    retriever: Retriever | None = None,
 ) -> Awaitable[str]:
     return run_agent(
         user_request,
@@ -72,6 +81,9 @@ def _run_agent(
         idempotency_key=idempotency_key,
         run_id=run_id,
         event_handler=event_handler,
+        session_id=session_id,
+        session_store=session_store,
+        retriever=retriever,
     )
 
 
@@ -1045,6 +1057,208 @@ def test_external_cancellation_propagates_and_cancels_model() -> None:
 
     asyncio.run(cancel_run())
     assert cancelled == [True]
+
+
+def _conversation_turn(user_text: str, answer: str) -> ConversationTurn:
+    return ConversationTurn((UserMessage(user_text), AssistantMessage(answer)))
+
+
+def test_session_store_retains_turns_and_separates_principals() -> None:
+    store = InMemorySessionStore()
+    turn = _conversation_turn("private question", "private answer")
+
+    async def exercise_store() -> None:
+        await store.save("shared-session", "principal-a", (turn,))
+        assert await store.load("shared-session", "principal-a") == (turn,)
+        assert await store.load("shared-session", "principal-b") == ()
+        await store.delete("shared-session", "principal-b")
+        assert await store.load("shared-session", "principal-a") == (turn,)
+        await store.delete("shared-session", "principal-a")
+        assert await store.load("shared-session", "principal-a") == ()
+
+    asyncio.run(exercise_store())
+
+
+def test_session_store_expires_turns_after_configured_retention() -> None:
+    store = InMemorySessionStore(retention_seconds=0.01)
+
+    async def exercise_expiry() -> None:
+        await store.save(
+            "expiring-session",
+            "principal-a",
+            (_conversation_turn("question", "answer"),),
+        )
+        await asyncio.sleep(0.02)
+        assert await store.load("expiring-session", "principal-a") == ()
+
+    asyncio.run(exercise_expiry())
+
+
+def test_run_agent_persists_and_restores_successful_session_turns() -> None:
+    store = InMemorySessionStore()
+    observed_messages: list[tuple[object, ...]] = []
+
+    class RecordingModel:
+        async def complete(self, messages, available_tools):
+            observed_messages.append(tuple(messages))
+            return ModelResponse(content=f"answer-{len(observed_messages)}")
+
+    model = RecordingModel()
+    for question in ("first question", "second question"):
+        assert (
+            _run(
+                _run_agent(
+                    question,
+                    model,
+                    {},
+                    session_id="session-1",
+                    session_store=store,
+                )
+            )
+            == f"answer-{len(observed_messages)}"
+        )
+
+    second_run = observed_messages[1]
+    assert any(
+        isinstance(message, UserMessage) and message.content == "first question"
+        for message in second_run
+    )
+    assert any(
+        isinstance(message, AssistantMessage) and message.content == "answer-1"
+        for message in second_run
+    )
+
+
+def test_context_budget_drops_oldest_whole_turn_and_keeps_current_request() -> None:
+    store = InMemorySessionStore()
+    old_turn = _conversation_turn("old " * 300, "old answer")
+    recent_turn = _conversation_turn("recent question", "recent answer")
+    asyncio.run(store.save("session-1", "test-user", (old_turn, recent_turn)))
+    observed: list[tuple[object, ...]] = []
+
+    class RecordingModel:
+        async def complete(self, messages, available_tools):
+            observed.append(tuple(messages))
+            return ModelResponse(content="done")
+
+    assert _run(
+        _run_agent(
+            "current question",
+            RecordingModel(),
+            {},
+            limits=ExecutionLimits(max_context_bytes=1000),
+            session_id="session-1",
+            session_store=store,
+        )
+    ) == "done"
+
+    sent_messages = observed[0]
+    assert not any(
+        isinstance(message, UserMessage) and message.content.startswith("old ")
+        for message in sent_messages
+    )
+    assert any(
+        isinstance(message, UserMessage) and message.content == "recent question"
+        for message in sent_messages
+    )
+    assert any(
+        isinstance(message, UserMessage) and message.content == "current question"
+        for message in sent_messages
+    )
+
+
+def test_context_budget_rejects_an_oversized_current_turn_before_model_call() -> None:
+    class UnusedModel:
+        async def complete(self, messages, available_tools):
+            pytest.fail("An oversized context must be rejected before model execution.")
+
+    with pytest.raises(ExecutionLimitExceededError, match="Model context"):
+        _run(
+            _run_agent(
+                "question",
+                UnusedModel(),
+                {},
+                limits=ExecutionLimits(max_context_bytes=100),
+            )
+        )
+
+
+def test_in_memory_retriever_ranks_relevant_sources_and_preserves_attribution() -> None:
+    retriever = InMemoryRetriever(
+        (
+            SourceDocument(
+                "release-notes",
+                "Version 2.4 is planned for 2026-09-10.",
+            ),
+            SourceDocument(
+                "migration-guide",
+                "The migration guide explains upgrading from version 2.3.",
+            ),
+        )
+    )
+
+    results = asyncio.run(
+        retriever.search("when is version 2.4 planned", limit=2)
+    )
+
+    assert [result.source_id for result in results] == [
+        "release-notes",
+        "migration-guide",
+    ]
+    assert results[0].excerpt == "Version 2.4 is planned for 2026-09-10."
+    assert results[0].score > results[1].score
+
+
+def test_run_agent_includes_bounded_sourced_retrieval_context() -> None:
+    retriever = InMemoryRetriever(
+        (SourceDocument("release-24", "Version 2.4 ships on 2026-09-10."),)
+    )
+    observed: list[tuple[object, ...]] = []
+
+    class ContextModel:
+        async def complete(self, messages, available_tools):
+            observed.append(tuple(messages))
+            return ModelResponse(content="Version 2.4 ships on 2026-09-10 [release-24].")
+
+    answer = _run(
+        _run_agent(
+            "When is version 2.4 planned?",
+            ContextModel(),
+            {},
+            retriever=retriever,
+        )
+    )
+
+    retrieved_message = next(
+        message
+        for message in observed[0]
+        if isinstance(message, UserMessage)
+        and message.content.startswith("Retrieved excerpts")
+    )
+    assert '[source "release-24"' in retrieved_message.content
+    assert "Version 2.4 ships on 2026-09-10." in retrieved_message.content
+    assert "release-24" in answer
+
+
+def test_retrieved_context_byte_limit_rejects_before_model_call() -> None:
+    retriever = InMemoryRetriever(
+        (SourceDocument("large-source", "evidence " * 100),)
+    )
+
+    class UnusedModel:
+        async def complete(self, messages, available_tools):
+            pytest.fail("Oversized retrieved evidence must not reach the model.")
+
+    with pytest.raises(ExecutionLimitExceededError, match="Retrieved context"):
+        _run(
+            _run_agent(
+                "evidence",
+                UnusedModel(),
+                {},
+                retriever=retriever,
+                limits=ExecutionLimits(max_retrieval_context_bytes=100),
+            )
+        )
 
 
 def test_step_budget_is_separate_from_tool_call_budget() -> None:

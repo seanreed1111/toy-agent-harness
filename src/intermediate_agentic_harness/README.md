@@ -1,19 +1,18 @@
 # Intermediate Agentic Harness
 
-> **Phase:** 04 — Observability
+> **Phase:** 05 — State and retrieval
 >
-> **Branch:** `phase-04-observability`
+> **Branch:** `phase-05-state-retrieval`
 >
-> **Deliverable:** Correlated lifecycle events with timing, size, outcome, and
-> retry metadata that excludes request and tool payloads.
+> **Deliverable:** Owner-isolated, expiring conversation state; bounded model
+> context; and source-attributed retrieval evidence.
 >
-> **Exit condition:** Runs and direct tool executions emit correlated,
-> metadata-only success, policy, and failure events; focused tests verify
-> payload exclusion and deadlines.
+> **Exit condition:** Retention, isolation, expiry, context-budget, and
+> source-ranking tests pass; oversized evidence is rejected before model use.
 >
 > **Status:** Complete
 
-Phase 04 builds on Phase 03's reliability controls. The original
+Phase 05 builds on Phase 04's observability controls. The original
 implementation remains unchanged in `toy_agentic_harness`.
 
 Requires Python 3.12 or newer. From the repository root:
@@ -25,6 +24,58 @@ uv run --extra dev python -m pytest tests/intermediate_agentic_harness
 ```
 
 The demo is scripted; it makes no LLM or network calls.
+
+## Phase 05 state and retrieval
+
+### Why this is better for harness users
+
+- Applications can offer multi-turn sessions without sharing one user's
+  conversation with another, and can explicitly expire or delete retained
+  state.
+- A byte budget bounds how much history and tool metadata is sent to the
+  model. When history no longer fits, complete older turns are dropped rather
+  than silently cutting a prompt, tool call, or result in half.
+- Retrieved evidence reaches the model with stable source IDs, so answers can
+  identify where supporting information came from. Retrieval output is size
+  limited and explicitly treated as untrusted data.
+
+### Technical changes
+
+- `run_agent` accepts optional `session_id` and `SessionStore` arguments.
+  `InMemorySessionStore` keys turns by both session and trusted principal ID,
+  expires them after a configured retention interval, and supports explicit
+  deletion. Successful turns are stored as typed message groups; failed turns
+  are not persisted.
+- `ExecutionLimits.max_context_bytes` bounds serialized messages plus tool
+  specifications. The harness removes oldest stored turns until the context
+  fits, and raises `ExecutionLimitExceededError` if the system prompt and
+  current turn alone exceed the budget.
+- An optional async `Retriever` returns validated `RetrievedSource` values
+  with source IDs, excerpts, and scores. Results are limited by
+  `max_retrieval_results` and `max_retrieval_context_bytes`, then passed as
+  untrusted user-context evidence. `InMemoryRetriever` provides a deterministic
+  token-coverage baseline, evaluated against a small representative corpus.
+
+### Limits and compatibility
+
+Session state may contain user prompts, tool calls/results, and retrieved
+excerpts. The included store is process-local, non-durable, and not a
+distributed session backend. A custom store must enforce principal ownership,
+atomic replacement, deletion/retention, and serialize concurrent writes to
+the same session. Persisted turns are written only after a successful final
+answer; tool side effects are not rolled back if a later model or storage
+operation fails. Expiry is measured from the last save and stale in-memory
+records are purged lazily during store operations. Applications must serialize
+concurrent runs for the same session to avoid lost updates.
+
+The built-in retriever is an educational lexical baseline, not a general
+search engine. It does not enforce source-level access control, and the model
+is not guaranteed to cite sources correctly. Applications remain responsible
+for retrieval authorization and for validating citation behavior on their
+corpus.
+
+Phase 05 adds optional arguments and execution limits without breaking
+existing callers. No compatibility shim or implicit durable storage is added.
 
 ## Phase 04 observability
 
