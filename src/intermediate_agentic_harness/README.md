@@ -1,5 +1,13 @@
 # Intermediate Agentic Harness
 
+> **Phase:** 00 — Contracts  
+> **Branch:** `phase-00-contracts`  
+> **Deliverable:** Typed messages, structured tool calls with IDs, serializable
+> tool schemas, and explicit registry invariants.  
+> **Exit condition:** Invalid message/tool shapes are rejected before dispatch;
+> round-trip serialization tests pass.  
+> **Status:** Complete
+
 Phase 00 establishes explicit, serializable contracts while preserving the
 toy harness's small deterministic control loop. The original implementation
 remains unchanged in `toy_agentic_harness`.
