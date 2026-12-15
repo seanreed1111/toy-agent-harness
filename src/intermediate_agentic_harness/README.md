@@ -1,18 +1,19 @@
 # Intermediate Agentic Harness
 
-> **Phase:** 03 — Reliability
+> **Phase:** 04 — Observability
 >
-> **Branch:** `phase-03-reliability`
+> **Branch:** `phase-04-observability`
 >
-> **Deliverable:** Typed operation failures, bounded safe retries, and
-> idempotency support for tools.
+> **Deliverable:** Correlated lifecycle events with timing, size, outcome, and
+> retry metadata that excludes request and tool payloads.
 >
-> **Exit condition:** Only explicitly transient failures are retried; tool
-> retries require declared idempotency support and a caller-provided key.
+> **Exit condition:** Runs and direct tool executions emit correlated,
+> metadata-only success, policy, and failure events; focused tests verify
+> payload exclusion and deadlines.
 >
 > **Status:** Complete
 
-Phase 03 builds on Phase 02's policy and safety controls. The original
+Phase 04 builds on Phase 03's reliability controls. The original
 implementation remains unchanged in `toy_agentic_harness`.
 
 Requires Python 3.12 or newer. From the repository root:
@@ -24,6 +25,44 @@ uv run --extra dev python -m pytest tests/intermediate_agentic_harness
 ```
 
 The demo is scripted; it makes no LLM or network calls.
+
+## Phase 04 observability
+
+### Why this is better for harness users
+
+- Applications can correlate model, policy, and tool activity for one run,
+  making it easier to explain failures and locate slow work without recording
+  prompts, tool arguments, tool results, or answers.
+- Duration, byte-count, retry-attempt, and outcome metadata helps identify
+  resource and reliability problems while avoiding full transcript logging.
+- Explicit policy and final-outcome events make denied operations and failed
+  runs visible to an application-provided audit or monitoring sink.
+
+### Technical changes
+
+- `HarnessEvent` is an immutable typed event contract. Events include a
+  caller-provided `run_id` or generated ID, UTC timestamp, step and tool-call
+  correlation where applicable, durations, byte counts, attempt counts,
+  outcomes, and exception class names.
+- `run_agent` and direct `execute_tool` accept an optional async
+  `event_handler`. Events cover run start/end, model completion/failure,
+  policy allow/deny, and tool start/completion/failure. The same run ID is used
+  throughout an execution.
+- Event payloads have no fields for prompt text, arguments, tool results,
+  answers, principal identities, idempotency keys, or exception messages.
+  Event handlers are awaited inside the execution deadline; handler errors
+  propagate instead of being silently discarded.
+
+### Limits and compatibility
+
+No storage backend, exporter, retention policy, or built-in metrics aggregation
+is provided; the application owns those concerns. Provider usage and request
+IDs are not reported because the current provider-neutral `ModelResponse`
+contract does not expose them. Event handlers are trusted application code and
+must apply their own access control and retention rules.
+
+Phase 04 adds optional keyword-only parameters and does not break existing
+callers. There is no compatibility shim or implicit logging fallback.
 
 ## Phase 03 reliability
 

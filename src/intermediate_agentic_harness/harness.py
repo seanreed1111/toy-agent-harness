@@ -4,8 +4,10 @@ import asyncio
 import hashlib
 import inspect
 import json
+import uuid
 from collections.abc import Mapping
 from copy import deepcopy
+from time import perf_counter
 
 from intermediate_agentic_harness.execution import (
     ExecutionLimitExceededError,
@@ -27,8 +29,15 @@ from intermediate_agentic_harness.models import (
     _validate_against_schema,
     message_to_dict,
 )
+from intermediate_agentic_harness.observability import (
+    EventHandler,
+    emit_event,
+    make_event,
+    validate_event_handler,
+)
 from intermediate_agentic_harness.policy import (
     ApprovalHandler,
+    AuthorizationError,
     Principal,
     authorize_tool_call,
 )
@@ -144,21 +153,99 @@ async def _execute_tool(
     limits: ExecutionLimits,
     retry_policy: RetryPolicy,
     idempotency_key: str | None,
+    *,
+    event_handler: EventHandler | None,
+    run_id: str,
+    step: int,
 ) -> str:
+    started_at = perf_counter()
+    input_bytes = _json_size(call.arguments)
+    attempts = 0
+
+    await emit_event(
+        event_handler,
+        make_event(
+            "tool.started",
+            run_id,
+            step=step,
+            tool_call_id=call.call_id,
+            tool_name=call.name,
+            input_bytes=input_bytes,
+        ),
+    )
+
     async def invoke() -> str:
+        nonlocal attempts
+        attempts += 1
         return await tool.run(
             deepcopy(call.arguments),
             idempotency_key=idempotency_key,
         )
 
-    result = await retry_operation(
-        invoke,
-        retry_policy,
-        safe_to_retry=tool.supports_idempotency and idempotency_key is not None,
+    try:
+        result = await retry_operation(
+            invoke,
+            retry_policy,
+            safe_to_retry=tool.supports_idempotency and idempotency_key is not None,
+        )
+        if not isinstance(result, str):
+            raise TypeError(f"Tool {call.name!r} must return a string.")
+        output_bytes = len(result.encode("utf-8"))
+        _check_byte_count(
+            output_bytes,
+            limits.max_tool_result_bytes,
+            "Tool result",
+        )
+    except asyncio.CancelledError as error:
+        await emit_event(
+            event_handler,
+            make_event(
+                "tool.failed",
+                run_id,
+                step=step,
+                tool_call_id=call.call_id,
+                tool_name=call.name,
+                duration_ms=(perf_counter() - started_at) * 1000,
+                input_bytes=input_bytes,
+                attempts=max(attempts, 1),
+                outcome="cancelled",
+                error_type=type(error).__name__,
+            ),
+        )
+        raise
+    except Exception as error:
+        await emit_event(
+            event_handler,
+            make_event(
+                "tool.failed",
+                run_id,
+                step=step,
+                tool_call_id=call.call_id,
+                tool_name=call.name,
+                duration_ms=(perf_counter() - started_at) * 1000,
+                input_bytes=input_bytes,
+                attempts=max(attempts, 1),
+                outcome="failure",
+                error_type=type(error).__name__,
+            ),
+        )
+        raise
+
+    await emit_event(
+        event_handler,
+        make_event(
+            "tool.completed",
+            run_id,
+            step=step,
+            tool_call_id=call.call_id,
+            tool_name=call.name,
+            duration_ms=(perf_counter() - started_at) * 1000,
+            input_bytes=input_bytes,
+            output_bytes=output_bytes,
+            attempts=attempts,
+            outcome="success",
+        ),
     )
-    if not isinstance(result, str):
-        raise TypeError(f"Tool {call.name!r} must return a string.")
-    _check_size(result, limits.max_tool_result_bytes, "Tool result")
     return result
 
 
@@ -167,6 +254,54 @@ def _validate_idempotency_key(idempotency_key: str | None) -> None:
         not isinstance(idempotency_key, str) or not idempotency_key.strip()
     ):
         raise ValueError("idempotency_key must be a non-empty string when provided.")
+
+
+def _resolve_run_id(run_id: str | None) -> str:
+    if run_id is None:
+        return uuid.uuid4().hex
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise ValueError("run_id must be a non-empty string when provided.")
+    return run_id
+
+
+async def _authorize_with_events(
+    principal: Principal,
+    tool: Tool,
+    call: ToolCall,
+    approval_handler: ApprovalHandler | None,
+    *,
+    event_handler: EventHandler | None,
+    run_id: str,
+    step: int,
+) -> None:
+    event_fields = {
+        "step": step,
+        "tool_call_id": call.call_id,
+        "tool_name": call.name,
+    }
+    try:
+        await authorize_tool_call(principal, tool, call, approval_handler)
+    except AuthorizationError as error:
+        await emit_event(
+            event_handler,
+            make_event(
+                "policy.denied",
+                run_id,
+                **event_fields,
+                outcome="denied",
+                error_type=type(error).__name__,
+            ),
+        )
+        raise
+    await emit_event(
+        event_handler,
+        make_event(
+            "policy.allowed",
+            run_id,
+            **event_fields,
+            outcome="allowed",
+        ),
+    )
 
 
 def _scoped_idempotency_key(
@@ -194,6 +329,8 @@ async def execute_tool(
     approval_handler: ApprovalHandler | None = None,
     retry_policy: RetryPolicy = RetryPolicy(),
     idempotency_key: str | None = None,
+    run_id: str | None = None,
+    event_handler: EventHandler | None = None,
 ) -> str:
     execution_limits = ExecutionLimits() if limits is None else limits
     if not isinstance(execution_limits, ExecutionLimits):
@@ -203,16 +340,37 @@ async def execute_tool(
     if not isinstance(principal, Principal):
         raise TypeError("principal must be a Principal instance.")
     _validate_idempotency_key(idempotency_key)
+    validate_event_handler(event_handler)
+    execution_id = _resolve_run_id(run_id)
     validate_tool_registry(available_tools)
 
+    run_started_at = perf_counter()
     timeout_scope = asyncio.timeout(execution_limits.timeout_seconds)
     try:
         async with timeout_scope:
-            tool = _prepare_tool_call(call, available_tools, execution_limits)
-            await authorize_tool_call(
-                principal, tool, call, approval_handler
+            await emit_event(
+                event_handler,
+                make_event(
+                    "run.started",
+                    execution_id,
+                    input_bytes=(
+                        _json_size(call.arguments)
+                        if isinstance(call, ToolCall)
+                        else None
+                    ),
+                ),
             )
-            return await _execute_tool(
+            tool = _prepare_tool_call(call, available_tools, execution_limits)
+            await _authorize_with_events(
+                principal,
+                tool,
+                call,
+                approval_handler,
+                event_handler=event_handler,
+                run_id=execution_id,
+                step=0,
+            )
+            result = await _execute_tool(
                 call,
                 tool,
                 execution_limits,
@@ -220,12 +378,64 @@ async def execute_tool(
                 _scoped_idempotency_key(idempotency_key, call, step=0)
                 if tool.supports_idempotency
                 else None,
+                event_handler=event_handler,
+                run_id=execution_id,
+                step=0,
             )
-    except TimeoutError as error:
+            await emit_event(
+                event_handler,
+                make_event(
+                    "run.completed",
+                    execution_id,
+                    duration_ms=(perf_counter() - run_started_at) * 1000,
+                    output_bytes=len(result.encode("utf-8")),
+                    outcome="success",
+                ),
+            )
+            return result
+    except TimeoutError as timeout_error:
         if timeout_scope.expired():
-            raise ExecutionTimeoutError(
+            error = ExecutionTimeoutError(
                 "Tool execution exceeded its deadline."
-            ) from error
+            )
+        else:
+            error = timeout_error
+        await emit_event(
+            event_handler,
+            make_event(
+                "run.failed",
+                execution_id,
+                duration_ms=(perf_counter() - run_started_at) * 1000,
+                outcome="failure",
+                error_type=type(error).__name__,
+            ),
+        )
+        if error is timeout_error:
+            raise
+        raise error from timeout_error
+    except asyncio.CancelledError as error:
+        await emit_event(
+            event_handler,
+            make_event(
+                "run.failed",
+                execution_id,
+                duration_ms=(perf_counter() - run_started_at) * 1000,
+                outcome="cancelled",
+                error_type=type(error).__name__,
+            ),
+        )
+        raise
+    except Exception as error:
+        await emit_event(
+            event_handler,
+            make_event(
+                "run.failed",
+                execution_id,
+                duration_ms=(perf_counter() - run_started_at) * 1000,
+                outcome="failure",
+                error_type=type(error).__name__,
+            ),
+        )
         raise
 
 
@@ -239,6 +449,8 @@ async def run_agent(
     approval_handler: ApprovalHandler | None = None,
     retry_policy: RetryPolicy = RetryPolicy(),
     idempotency_key: str | None = None,
+    run_id: str | None = None,
+    event_handler: EventHandler | None = None,
 ) -> str:
     if not isinstance(user_request, str):
         raise ValueError("user_request must be a string.")
@@ -249,6 +461,8 @@ async def run_agent(
     if not isinstance(retry_policy, RetryPolicy):
         raise TypeError("retry_policy must be a RetryPolicy instance.")
     _validate_idempotency_key(idempotency_key)
+    validate_event_handler(event_handler)
+    execution_id = _resolve_run_id(run_id)
     _check_size(
         user_request,
         limits.max_user_input_bytes,
@@ -262,48 +476,120 @@ async def run_agent(
         SystemMessage(SYSTEM_PROMPT),
         UserMessage(user_request),
     ]
+    run_started_at = perf_counter()
     tool_calls_used = 0
     timeout_scope = asyncio.timeout(limits.timeout_seconds)
     try:
         async with timeout_scope:
+            await emit_event(
+                event_handler,
+                make_event(
+                    "run.started",
+                    execution_id,
+                    input_bytes=len(user_request.encode("utf-8")),
+                ),
+            )
             for step in range(limits.max_steps):
                 tool_specs = [
                     ToolSpec.from_dict(tool.spec.to_dict())
                     for tool in available_tools.values()
                 ]
+                model_started_at = perf_counter()
+                model_attempts = 0
 
                 async def complete_model() -> ModelResponse:
+                    nonlocal model_attempts
+                    model_attempts += 1
                     return await model.complete(
                         deepcopy(messages),
                         deepcopy(tool_specs),
                     )
 
-                response = await retry_operation(
-                    complete_model,
-                    retry_policy,
-                    safe_to_retry=True,
-                )
-                if not isinstance(response, ModelResponse):
-                    raise TypeError(
-                        "Model.complete must return a ModelResponse."
+                model_input_bytes = _json_size(
+                    [message_to_dict(message) for message in messages]
+                ) + _json_size([spec.to_dict() for spec in tool_specs])
+                try:
+                    response = await retry_operation(
+                        complete_model,
+                        retry_policy,
+                        safe_to_retry=True,
                     )
-                response_message: AssistantMessage | AssistantToolCallMessage
-                if response.content is not None:
-                    response_message = AssistantMessage(response.content)
-                else:
-                    response_message = AssistantToolCallMessage(
-                        response.tool_calls
+                    if not isinstance(response, ModelResponse):
+                        raise TypeError(
+                            "Model.complete must return a ModelResponse."
+                        )
+                    response_message: AssistantMessage | AssistantToolCallMessage
+                    if response.content is not None:
+                        response_message = AssistantMessage(response.content)
+                    else:
+                        response_message = AssistantToolCallMessage(
+                            response.tool_calls
+                        )
+                    response_bytes = _json_size(message_to_dict(response_message))
+                    _check_byte_count(
+                        response_bytes,
+                        limits.max_model_response_bytes,
+                        "Model response",
                     )
-                _check_byte_count(
-                    _json_size(message_to_dict(response_message)),
-                    limits.max_model_response_bytes,
-                    "Model response",
+                except asyncio.CancelledError as error:
+                    await emit_event(
+                        event_handler,
+                        make_event(
+                            "model.failed",
+                            execution_id,
+                            step=step,
+                            duration_ms=(perf_counter() - model_started_at) * 1000,
+                            input_bytes=model_input_bytes,
+                            attempts=max(model_attempts, 1),
+                            outcome="cancelled",
+                            error_type=type(error).__name__,
+                        ),
+                    )
+                    raise
+                except Exception as error:
+                    await emit_event(
+                        event_handler,
+                        make_event(
+                            "model.failed",
+                            execution_id,
+                            step=step,
+                            duration_ms=(perf_counter() - model_started_at) * 1000,
+                            input_bytes=model_input_bytes,
+                            attempts=max(model_attempts, 1),
+                            outcome="failure",
+                            error_type=type(error).__name__,
+                        ),
+                    )
+                    raise
+
+                await emit_event(
+                    event_handler,
+                    make_event(
+                        "model.completed",
+                        execution_id,
+                        step=step,
+                        duration_ms=(perf_counter() - model_started_at) * 1000,
+                        input_bytes=model_input_bytes,
+                        output_bytes=response_bytes,
+                        attempts=model_attempts,
+                        outcome="success",
+                    ),
                 )
                 if response.content is not None:
                     _check_size(
                         response.content,
                         limits.max_answer_bytes,
                         "Model answer",
+                    )
+                    await emit_event(
+                        event_handler,
+                        make_event(
+                            "run.completed",
+                            execution_id,
+                            duration_ms=(perf_counter() - run_started_at) * 1000,
+                            output_bytes=len(response.content.encode("utf-8")),
+                            outcome="success",
+                        ),
                     )
                     return response.content
 
@@ -324,8 +610,14 @@ async def run_agent(
                 prepared_tools: list[Tool] = []
                 for call in calls:
                     tool = _prepare_tool_call(call, available_tools, limits)
-                    await authorize_tool_call(
-                        principal, tool, call, approval_handler
+                    await _authorize_with_events(
+                        principal,
+                        tool,
+                        call,
+                        approval_handler,
+                        event_handler=event_handler,
+                        run_id=execution_id,
+                        step=step,
                     )
                     prepared_tools.append(tool)
 
@@ -339,19 +631,71 @@ async def run_agent(
                         _scoped_idempotency_key(idempotency_key, call, step=step)
                         if tool.supports_idempotency
                         else None,
+                        event_handler=event_handler,
+                        run_id=execution_id,
+                        step=step,
                     )
                     tool_calls_used += 1
                     messages.append(
                         ToolResultMessage(call.call_id, call.name, result)
                     )
 
-    except TimeoutError as error:
+    except TimeoutError as timeout_error:
         if timeout_scope.expired():
-            raise ExecutionTimeoutError(
+            error = ExecutionTimeoutError(
                 "Agent execution exceeded its deadline."
-            ) from error
+            )
+        else:
+            error = timeout_error
+        await emit_event(
+            event_handler,
+            make_event(
+                "run.failed",
+                execution_id,
+                duration_ms=(perf_counter() - run_started_at) * 1000,
+                outcome="failure",
+                error_type=type(error).__name__,
+            ),
+        )
+        if error is timeout_error:
+            raise
+        raise error from timeout_error
+    except asyncio.CancelledError as error:
+        await emit_event(
+            event_handler,
+            make_event(
+                "run.failed",
+                execution_id,
+                duration_ms=(perf_counter() - run_started_at) * 1000,
+                outcome="cancelled",
+                error_type=type(error).__name__,
+            ),
+        )
+        raise
+    except Exception as error:
+        await emit_event(
+            event_handler,
+            make_event(
+                "run.failed",
+                execution_id,
+                duration_ms=(perf_counter() - run_started_at) * 1000,
+                outcome="failure",
+                error_type=type(error).__name__,
+            ),
+        )
         raise
 
-    raise ExecutionLimitExceededError(
+    error = ExecutionLimitExceededError(
         f"Agent exceeded its limit of {limits.max_steps} steps."
     )
+    await emit_event(
+        event_handler,
+        make_event(
+            "run.failed",
+            execution_id,
+            duration_ms=(perf_counter() - run_started_at) * 1000,
+            outcome="failure",
+            error_type=type(error).__name__,
+        ),
+    )
+    raise error

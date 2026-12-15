@@ -15,6 +15,8 @@ from intermediate_agentic_harness import (
     ExecutionLimitExceededError,
     ExecutionLimits,
     ExecutionTimeoutError,
+    EventHandler,
+    HarnessEvent,
     JsonValue,
     Model,
     ModelResponse,
@@ -56,6 +58,8 @@ def _run_agent(
     approval_handler: ApprovalHandler | None = None,
     retry_policy: RetryPolicy = RetryPolicy(),
     idempotency_key: str | None = None,
+    run_id: str | None = None,
+    event_handler: EventHandler | None = None,
 ) -> Awaitable[str]:
     return run_agent(
         user_request,
@@ -66,6 +70,8 @@ def _run_agent(
         approval_handler=approval_handler,
         retry_policy=retry_policy,
         idempotency_key=idempotency_key,
+        run_id=run_id,
+        event_handler=event_handler,
     )
 
 
@@ -77,6 +83,8 @@ def _execute_tool(
     approval_handler: ApprovalHandler | None = None,
     retry_policy: RetryPolicy = RetryPolicy(),
     idempotency_key: str | None = None,
+    run_id: str | None = None,
+    event_handler: EventHandler | None = None,
 ) -> Awaitable[str]:
     return execute_tool(
         call,
@@ -85,6 +93,8 @@ def _execute_tool(
         approval_handler=approval_handler,
         retry_policy=retry_policy,
         idempotency_key=idempotency_key,
+        run_id=run_id,
+        event_handler=event_handler,
     )
 
 
@@ -364,6 +374,10 @@ def test_execute_tool_rejects_unknown_tool() -> None:
 
 def test_model_retries_transient_failures_and_returns_on_recovery() -> None:
     attempts = 0
+    events: list[HarnessEvent] = []
+
+    async def record(event: HarnessEvent) -> None:
+        events.append(event)
 
     class FlakyModel:
         async def complete(self, messages, available_tools):
@@ -383,11 +397,16 @@ def test_model_retries_transient_failures_and_returns_on_recovery() -> None:
                 initial_delay_seconds=0,
                 max_delay_seconds=0,
             ),
+            event_handler=record,
         )
     )
 
     assert answer == "recovered"
     assert attempts == 2
+    model_completed = next(
+        event for event in events if event.event_type == "model.completed"
+    )
+    assert model_completed.attempts == 2
 
 
 def test_model_retry_receives_unchanged_input_after_mutating_failure() -> None:
@@ -1046,3 +1065,288 @@ def test_step_budget_is_separate_from_tool_call_budget() -> None:
                 limits=ExecutionLimits(max_steps=1, max_tool_calls=2),
             )
         )
+
+
+def test_agent_events_correlate_lifecycle_and_exclude_sensitive_payloads() -> None:
+    events: list[HarnessEvent] = []
+    user_request = "private-user-request"
+    tool_argument = "private-tool-argument"
+    tool_result = "private-tool-result"
+
+    async def record(event: HarnessEvent) -> None:
+        events.append(event)
+
+    async def run_tool(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
+        return tool_result
+
+    tool = _tool_with_run(run_tool)
+
+    class ToolThenAnswerModel:
+        async def complete(self, messages, available_tools):
+            if not any(isinstance(message, ToolResultMessage) for message in messages):
+                return ModelResponse(
+                    tool_calls=(
+                        ToolCall("call-private", "echo", {"value": tool_argument}),
+                    )
+                )
+            return ModelResponse(content="private-final-answer")
+
+    answer = _run(
+        _run_agent(
+            user_request,
+            ToolThenAnswerModel(),
+            {"echo": tool},
+            run_id="request-correlation-1",
+            event_handler=record,
+        )
+    )
+
+    assert answer == "private-final-answer"
+    assert [event.event_type for event in events] == [
+        "run.started",
+        "model.completed",
+        "policy.allowed",
+        "tool.started",
+        "tool.completed",
+        "model.completed",
+        "run.completed",
+    ]
+    assert {event.run_id for event in events} == {"request-correlation-1"}
+    assert events[0].input_bytes == len(user_request.encode("utf-8"))
+    assert events[1].input_bytes is not None and events[1].input_bytes > 0
+    assert events[1].output_bytes is not None and events[1].output_bytes > 0
+    assert events[1].attempts == 1
+    assert events[2].tool_call_id == "call-private"
+    assert events[3].tool_name == "echo"
+    assert events[4].tool_call_id == "call-private"
+    assert events[4].output_bytes == len(tool_result.encode("utf-8"))
+    assert events[4].duration_ms is not None and events[4].duration_ms >= 0
+    assert events[-1].outcome == "success"
+    rendered_events = repr(events)
+    for sensitive_value in (
+        user_request,
+        tool_argument,
+        tool_result,
+        "private-final-answer",
+    ):
+        assert sensitive_value not in rendered_events
+
+
+def test_denied_policy_emits_denial_without_starting_tool() -> None:
+    events: list[HarnessEvent] = []
+    tool_started = False
+
+    async def record(event: HarnessEvent) -> None:
+        events.append(event)
+
+    async def run_tool(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
+        nonlocal tool_started
+        tool_started = True
+        return "unexpected"
+
+    tool = _tool_with_run(
+        run_tool,
+        required_capabilities=frozenset({"private:read"}),
+    )
+
+    class ToolModel:
+        async def complete(self, messages, available_tools):
+            return ModelResponse(
+                tool_calls=(ToolCall("call-denied", "echo", {"value": "x"}),)
+            )
+
+    with pytest.raises(AuthorizationDeniedError):
+        _run(
+            _run_agent(
+                "question",
+                ToolModel(),
+                {"echo": tool},
+                event_handler=record,
+            )
+        )
+
+    assert not tool_started
+    assert [event.event_type for event in events] == [
+        "run.started",
+        "model.completed",
+        "policy.denied",
+        "run.failed",
+    ]
+    assert events[2].outcome == "denied"
+    assert events[2].tool_call_id == "call-denied"
+    assert events[-1].error_type == "AuthorizationDeniedError"
+
+
+def test_direct_tool_execution_emits_events_with_caller_run_id() -> None:
+    events: list[HarnessEvent] = []
+
+    async def record(event: HarnessEvent) -> None:
+        events.append(event)
+
+    result = _run(
+        _execute_tool(
+            ToolCall("direct-call", "echo", {"value": "value"}),
+            {"echo": _echo_tool()},
+            run_id="direct-execution-1",
+            event_handler=record,
+        )
+    )
+
+    assert result == "value"
+    assert [event.event_type for event in events] == [
+        "run.started",
+        "policy.allowed",
+        "tool.started",
+        "tool.completed",
+        "run.completed",
+    ]
+    assert {event.run_id for event in events} == {"direct-execution-1"}
+
+
+def test_generated_run_id_and_tool_failure_events_are_correlated() -> None:
+    events: list[HarnessEvent] = []
+
+    async def record(event: HarnessEvent) -> None:
+        events.append(event)
+
+    async def failing_tool(
+        arguments: dict[str, JsonValue],
+        *,
+        idempotency_key: str | None,
+    ) -> str:
+        raise PermanentOperationError("sensitive provider detail")
+
+    class ToolModel:
+        async def complete(self, messages, available_tools):
+            return ModelResponse(
+                tool_calls=(ToolCall("failed-call", "echo", {"value": "x"}),)
+            )
+
+    with pytest.raises(PermanentOperationError):
+        _run(
+            _run_agent(
+                "question",
+                ToolModel(),
+                {"echo": _tool_with_run(failing_tool)},
+                event_handler=record,
+            )
+        )
+
+    assert [event.event_type for event in events] == [
+        "run.started",
+        "model.completed",
+        "policy.allowed",
+        "tool.started",
+        "tool.failed",
+        "run.failed",
+    ]
+    assert events[0].run_id
+    assert {event.run_id for event in events} == {events[0].run_id}
+    assert events[4].error_type == "PermanentOperationError"
+    assert "sensitive provider detail" not in repr(events)
+
+
+def test_event_handler_failure_is_explicit_and_prevents_model_execution() -> None:
+    model_called = False
+
+    async def fail_to_record(event: HarnessEvent) -> None:
+        raise RuntimeError("event transport unavailable")
+
+    class UnusedModel:
+        async def complete(self, messages, available_tools):
+            nonlocal model_called
+            model_called = True
+            return ModelResponse(content="unexpected")
+
+    with pytest.raises(RuntimeError, match="event transport unavailable"):
+        _run(
+            _run_agent(
+                "question",
+                UnusedModel(),
+                {},
+                event_handler=fail_to_record,
+            )
+        )
+    assert not model_called
+
+
+def test_synchronous_event_handler_is_rejected_before_execution() -> None:
+    class UnusedModel:
+        async def complete(self, messages, available_tools):
+            pytest.fail("Invalid event handlers must be rejected before the model.")
+
+    with pytest.raises(TypeError, match="event_handler must be asynchronous"):
+        _run(
+            _run_agent(
+                "question",
+                UnusedModel(),
+                {},
+                event_handler=lambda event: None,
+            )
+        )
+
+
+def test_event_handler_work_is_included_in_the_run_deadline() -> None:
+    events: list[HarnessEvent] = []
+
+    async def record(event: HarnessEvent) -> None:
+        events.append(event)
+        if event.event_type == "run.started":
+            await asyncio.Event().wait()
+
+    class UnusedModel:
+        async def complete(self, messages, available_tools):
+            pytest.fail("A timed-out start event must prevent model execution.")
+
+    with pytest.raises(ExecutionTimeoutError, match="Agent execution"):
+        _run(
+            _run_agent(
+                "question",
+                UnusedModel(),
+                {},
+                limits=ExecutionLimits(timeout_seconds=0.01),
+                event_handler=record,
+            )
+        )
+
+    assert [event.event_type for event in events] == [
+        "run.started",
+        "run.failed",
+    ]
+    assert events[-1].error_type == "ExecutionTimeoutError"
+
+
+def test_model_timeout_error_is_reported_without_becoming_deadline_failure() -> None:
+    events: list[HarnessEvent] = []
+
+    async def record(event: HarnessEvent) -> None:
+        events.append(event)
+
+    class ModelWithTimeoutError:
+        async def complete(self, messages, available_tools):
+            raise TimeoutError("provider-specific timeout")
+
+    with pytest.raises(TimeoutError, match="provider-specific timeout"):
+        _run(
+            _run_agent(
+                "question",
+                ModelWithTimeoutError(),
+                {},
+                event_handler=record,
+            )
+        )
+
+    assert [event.event_type for event in events] == [
+        "run.started",
+        "model.failed",
+        "run.failed",
+    ]
+    assert events[-1].error_type == "TimeoutError"

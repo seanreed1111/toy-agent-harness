@@ -1,10 +1,11 @@
 # Intermediate Agentic Harness: Assessment and Roadmap
 
-> **Status:** Phases 00–03 (contracts, execution controls, policy and safety,
-> and reliability) are implemented on `phase-00-contracts`,
+> **Status:** Phases 00–04 (contracts, execution controls, policy and safety,
+> reliability, and observability) are implemented on `phase-00-contracts`,
 > `phase-01-execution-controls`, `phase-02-policy-safety`, and
-> `phase-03-reliability`. Phases 4–6 remain planned. The original runnable toy
-> harness remains unchanged in `toy_agentic_harness`.
+> `phase-03-reliability`, and `phase-04-observability`. Phases 5–6 remain
+> planned. The original runnable toy harness remains unchanged in
+> `toy_agentic_harness`.
 
 This document reviews the current toy harness as it exists in the source,
 then proposes an incremental path toward a safer, more reliable, and more
@@ -317,7 +318,7 @@ what the phase implements.
 | 1. Execution controls | Deadlines, bounded inputs/results, separate call/step budgets, cancellation strategy | Hung or over-budget model/tool operations terminate with a typed failure | **Complete** |
 | 2. Policy and safety | Principal-aware authorization, approval hooks, least-privilege execution boundary | Tests prove denied calls do not execute; high-risk operations require approval | **Complete** |
 | 3. Reliability | Typed errors, safe retry policy, idempotency support | Transient failures recover only where repetition is safe; permanent failures remain visible | **Complete** |
-| 4. Observability | Correlated structured events, metrics, redaction | A run can be diagnosed without logging secrets or full sensitive prompts | Planned |
+| 4. Observability | Correlated structured events, metrics, redaction | A run can be diagnosed without logging secrets or full sensitive prompts | **Complete** |
 | 5. State and retrieval | Explicit state lifecycle, context budgets, sourced retrieval results | Retention/isolation tests and retrieval-quality evaluations pass | Planned |
 | 6. Provider and evaluation | Provider adapter contract, integration suite, golden evaluation set | Adapter behavior and answer quality are measured across success and failure cases | Planned |
 
@@ -411,6 +412,37 @@ This phase intentionally changes the tool executor signature to accept a
 keyword-only `idempotency_key` and requires an explicit
 `supports_idempotency` declaration. No compatibility shim makes older
 executors appear idempotent.
+
+### Why Phase 04 is better for harness users
+
+Applications can trace one run across model calls, policy decisions, and tool
+execution, then inspect timing, byte counts, retry attempts, and outcomes
+without sending sensitive prompt or tool payloads to their telemetry system.
+Denied operations and failures become explicit events instead of requiring
+applications to infer them from the final exception alone.
+
+### Phase 04 implementation
+
+The package now exposes immutable `HarnessEvent` values and an async
+`EventHandler` contract. `run_agent` and direct `execute_tool` calls accept an
+optional caller-provided `run_id` and event handler; if no ID is supplied, the
+harness generates one. Events report run start/completion/failure, model
+completion/failure, policy allow/deny, and tool start/completion/failure.
+Applicable events carry UTC timestamps, model/tool durations, input and output
+byte counts, retry attempts, outcomes, and exception class names. Tool events
+include tool-call IDs, and all events for one execution share its run ID.
+
+The event contract intentionally excludes prompt text, tool arguments, tool
+results, answers, principal identities, idempotency keys, and exception
+messages. The event handler is awaited within the existing execution deadline;
+handler failures propagate visibly and can fail a run. Tests cover success,
+direct tool execution, denial, payload exclusion, handler failure, and deadline
+enforcement.
+
+This phase adds optional keyword-only parameters without changing existing
+call sites. It does not include a storage/export backend, retention policy,
+metrics aggregation, or provider-specific usage/request metadata; those remain
+application or later-phase responsibilities.
 
 Phases can overlap when there is a concrete use case, but do not add a provider
 or powerful tool before defining the contracts and policy boundary it must

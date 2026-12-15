@@ -30,6 +30,7 @@ from intermediate_agentic_harness.models import (
     messages_from_json,
     messages_to_json,
 )
+from intermediate_agentic_harness.observability import EventHandler, HarnessEvent
 from intermediate_agentic_harness.policy import (
     ApprovalDeniedError,
     ApprovalHandler,
@@ -57,10 +58,12 @@ __all__ = [
     "ExecutionLimitExceededError",
     "ExecutionLimits",
     "ExecutionTimeoutError",
+    "EventHandler",
     "AuthorizationDeniedError",
     "AuthorizationError",
     "JsonSchema",
     "JsonValue",
+    "HarnessEvent",
     "Message",
     "Model",
     "ModelResponse",
