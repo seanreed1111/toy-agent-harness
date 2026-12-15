@@ -7,8 +7,8 @@
 > `phase-02-policy-safety`, `phase-03-reliability`,
 > `phase-04-observability`, `phase-05-state-retrieval`, and
 > `phase-06-provider-evaluation`. The original runnable toy harness remains
-> unchanged in
-> `toy_agentic_harness`.
+> unchanged in `toy_agentic_harness`. Phase 07 is planned on
+> `phase-07-openai-provider`, based on Phase 06.
 
 This document reviews the current toy harness as it exists in the source,
 then proposes an incremental path toward a safer, more reliable, and more
@@ -324,6 +324,7 @@ what the phase implements.
 | 4. Observability | Correlated structured events, metrics, redaction | A run can be diagnosed without logging secrets or full sensitive prompts | **Complete** |
 | 5. State and retrieval | Explicit state lifecycle, context budgets, sourced retrieval results | Retention/isolation tests and retrieval-quality evaluations pass | **Complete** |
 | 6. Provider and evaluation | Provider response metadata, adapter conformance suite, offline golden evaluation set | Adapter behavior and answer quality are measured across success and failure cases | **Complete** |
+| 7. Live provider integration | Optional OpenAI Responses API adapter, safe end-to-end model run, opt-in live evaluation | Core installs without the SDK; offline adapter tests pass; an explicitly enabled live test uses a configured model and read-only authorized tool | Planned |
 
 ### Phase 00 implementation
 
@@ -519,6 +520,27 @@ representative, authorized data. Missing provider usage and request metadata
 remain `None`. Optional response fields preserve existing model
 implementations, so this phase introduces no breaking change or compatibility
 shim.
+
+### Phase 07 proposal: live provider integration
+
+Phase 07 is proposed to close the remaining gap between the provider-neutral
+contract and the offline fake adapter. It will add one optional OpenAI
+Responses API adapter, retain the provider-free default install, test the
+adapter offline with a mocked async client, and provide explicitly opted-in
+live smoke/evaluation tests using a read-only tool.
+
+The current example model choice is GPT-6 Luna (`gpt-6-luna`); “GPT Luna 6.2”
+is not an exact model name in the current OpenAI catalog, which lists
+GPT-6.2 Sol (`gpt-6.2-sol`) separately. The implementation must re-confirm
+model ID, API access, pricing, and endpoint support at execution time. The
+adapter will preserve the harness's authorization and validation boundary:
+provider function calls are proposals, and only registered local tools pass
+through policy checks and execution controls. Provider-hosted tools are out
+of scope.
+
+The detailed plan and user-review checkpoints are in
+[`PHASE_07_IMPLEMENTATION_PLAN.md`](PHASE_07_IMPLEMENTATION_PLAN.md). Phase 07
+is planned only; no provider SDK or live API behavior is implemented yet.
 
 Phases can overlap when there is a concrete use case, but do not add a provider
 or powerful tool before defining the contracts and policy boundary it must
