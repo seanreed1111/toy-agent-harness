@@ -1,337 +1,26 @@
-# Build a Tiny Agentic Harness in Python
+**Last updated:** 2026-12-15T15:13:03-05:00
 
-This tutorial builds a small agentic harness one piece at a time. The harness
-receives a request, lets a model choose an approved tool, runs that tool, sends
-the result back to the model, and returns the model's answer.
+# Toy Agentic Harness
 
-The example is intentionally self-contained: it uses a scripted model instead
-of an API or external package, so you can run it without credentials. The
-scripted model stands in for a real language model; the surrounding harness
-parts are the same ones you would need in a more capable system.
+A small, installable Python project that demonstrates the mechanics around an
+agent: typed model/tool contracts, a bounded control loop, tool validation,
+and runnable Python and command-line examples. It uses a deterministic demo
+model, not an LLM or a network API, so the project runs without credentials or
+runtime dependencies.
 
-The snippets below build the ideas in order and can be concatenated into a
-single `toy_agent.py` for learning. The actual implementation is split into
-modules in a `src/` package, as shown here. The project requires Python 3.10
-or later.
+New users can follow the [runbook](RUNBOOK.md) for setup, commands, and
+extension guidance.
 
-## Map of the pieces
+The implementation requires Python 3.12 or later. The source package lives in
+`src/toy_agentic_harness/`; the runnable tests live in `tests/`.
 
-This diagram maps those responsibilities to the implementation files:
+## Quick start: run the demo
 
-```mermaid
-flowchart LR
-    User([User]) -->|request| CLI
-
-    subgraph Package["src/toy_agentic_harness/"]
-        CLI["cli.py<br/>main()"]
-        Harness["harness.py<br/>run_agent(), execute_tool()"]
-        Models["models.py<br/>Model, ModelResponse,<br/>ToolCall, Tool"]
-        Demo["demo_model.py<br/>DemoModel"]
-        ToolModule["tools.py<br/>NOTES, search_notes(),<br/>create_demo_tools()"]
-
-        CLI -->|starts run| Harness
-        CLI -->|creates model| Demo
-        CLI -->|creates tool registry| ToolModule
-        Harness -. uses protocol and data types .-> Models
-        Demo -. implements Model .-> Models
-        ToolModule -. uses Tool .-> Models
-        Harness -->|calls complete()| Demo
-        Demo -->|answer or ToolCall| Harness
-        Harness -->|validated tool call| ToolModule
-    end
-
-    ToolModule -->|tool result| Harness
-    Harness -->|final answer| CLI
-    CLI --> User
-```
-
-The model proposes what to do; it does not call Python functions directly.
-`run_agent` routes proposed calls through `execute_tool`, which checks the
-allowlist and arguments before running a tool.
-
-## Install and run
-
-From the project directory, install the package with its test dependency,
-run the tests, and try the command-line demo:
+From the repository root, install the project and run its standalone demo:
 
 ```console
-python -m pip install -e ".[dev]"
-python -m pytest
-python -m toy_agentic_harness.cli "When is version 2.4 planned?"
-```
-
-The source package is under `src/toy_agentic_harness/`; the tests are under
-`tests/`. The `pyproject.toml` also installs a `toy-agent` console command.
-The example command prints:
-
-```text
-According to the notes: Version 2.4 is planned for 2026-09-10.
-```
-
-## 1. Define the messages exchanged with the model
-
-The model needs to be able to either answer the user or request a tool call.
-Represent those two outcomes explicitly:
-
-```python
-from __future__ import annotations
-
-from dataclasses import dataclass
-from typing import Callable, Protocol, Sequence
-
-
-@dataclass(frozen=True)
-class ToolCall:
-    name: str
-    arguments: dict[str, str]
-
-
-@dataclass(frozen=True)
-class ModelResponse:
-    content: str | None = None
-    tool_call: ToolCall | None = None
-```
-
-`ToolCall` is the model's proposed action. `ModelResponse` keeps a normal
-answer distinct from a request to take an action. A real model adapter would
-convert the provider's response into one of these values.
-
-## 2. Describe the tools the harness is allowed to run
-
-Tools are ordinary Python functions wrapped with a name, description, and
-argument requirements. The registry later acts as an allowlist: the model can
-request only tools present in it.
-
-```python
-@dataclass(frozen=True)
-class Tool:
-    name: str
-    description: str
-    required_arguments: frozenset[str]
-    run: Callable[[dict[str, str]], str]
-```
-
-Here is a small read-only tool backed by fixed notes:
-
-```python
-NOTES = (
-    "Version 2.4 is planned for 2026-09-10.",
-    "The migration guide explains how to upgrade from version 2.3.",
-)
-
-
-def search_notes(arguments: dict[str, str]) -> str:
-    ignored_words = {"when", "is", "the", "a", "an", "for", "of"}
-    terms = {
-        word.strip(".,?!").lower()
-        for word in arguments["query"].split()
-    } - ignored_words
-    matches = [
-        note
-        for note in NOTES
-        if terms and all(term in note.lower() for term in terms)
-    ]
-    if not matches:
-        return "No matching notes found."
-    return "\n".join(matches)
-
-
-tools = {
-    "search_notes": Tool(
-        name="search_notes",
-        description="Find notes containing all significant query words.",
-        required_arguments=frozenset({"query"}),
-        run=search_notes,
-    )
-}
-```
-
-The tool is deliberately narrow: it searches known text rather than giving the
-model arbitrary filesystem, network, or shell access. It ignores a few common
-question words and requires the remaining query words to appear in a note.
-
-## 3. Give the harness a model interface
-
-The harness should not depend on a particular model provider. A protocol
-defines the small interface it needs:
-
-```python
-class Model(Protocol):
-    def complete(
-        self,
-        messages: Sequence[dict[str, str]],
-        available_tools: Sequence[Tool],
-    ) -> ModelResponse:
-        ...
-```
-
-`messages` is the conversation so far. `available_tools` tells the model what
-actions it may request. In production, an adapter would send these to a model
-API and translate the returned answer or tool call into `ModelResponse`.
-
-For a runnable demo, use this predictable stand-in:
-
-```python
-class DemoModel:
-    def complete(
-        self,
-        messages: Sequence[dict[str, str]],
-        available_tools: Sequence[Tool],
-    ) -> ModelResponse:
-        tool_result = next(
-            (message for message in reversed(messages) if message["role"] == "tool"),
-            None,
-        )
-        if tool_result is not None:
-            return ModelResponse(
-                content=f"According to the notes: {tool_result['content']}"
-            )
-
-        user_request = next(
-            message["content"]
-            for message in reversed(messages)
-            if message["role"] == "user"
-        )
-        return ModelResponse(
-            tool_call=ToolCall(
-                name="search_notes",
-                arguments={"query": user_request},
-            )
-        )
-```
-
-This demo always searches first and then reports the tool result. It does not
-reason like a language model; that is intentional. It lets us exercise the
-harness control flow without a network dependency.
-
-## 4. Validate and dispatch tool calls
-
-Treat model-produced tool calls as untrusted input. Before invoking a function,
-check that the tool is allowlisted and that its arguments have the expected
-names and types:
-
-```python
-def execute_tool(call: ToolCall, available_tools: dict[str, Tool]) -> str:
-    tool = available_tools.get(call.name)
-    if tool is None:
-        raise ValueError(f"Unknown tool requested: {call.name}")
-
-    if set(call.arguments) != tool.required_arguments:
-        raise ValueError(
-            f"{call.name} requires exactly these arguments: "
-            f"{sorted(tool.required_arguments)}"
-        )
-
-    if not all(isinstance(value, str) for value in call.arguments.values()):
-        raise ValueError("Tool arguments must be strings.")
-
-    return tool.run(call.arguments)
-```
-
-The explicit errors make invalid requests visible instead of silently turning
-them into successful-looking results. Real tools also need their own
-authorization and input checks; validating the call shape is not sufficient
-protection for sensitive actions.
-
-## 5. Add the agent loop
-
-The loop alternates between model responses and tool execution. It also caps
-the number of turns so an agent cannot run forever:
-
-```python
-SYSTEM_PROMPT = (
-    "Answer the user using the available tools when useful. "
-    "Do not claim facts that are not in the conversation or tool results."
-)
-
-
-def run_agent(
-    user_request: str,
-    model: Model,
-    available_tools: dict[str, Tool],
-    max_steps: int = 5,
-) -> str:
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": user_request},
-    ]
-
-    for _ in range(max_steps):
-        response = model.complete(messages, list(available_tools.values()))
-
-        if response.tool_call is None:
-            if response.content is None:
-                raise RuntimeError("Model returned neither an answer nor a tool call.")
-            return response.content
-
-        call = response.tool_call
-        result = execute_tool(call, available_tools)
-        messages.append(
-            {
-                "role": "assistant",
-                "content": f"Requested tool {call.name} with {call.arguments}",
-            }
-        )
-        messages.append(
-            {"role": "tool", "name": call.name, "content": result}
-        )
-
-    raise RuntimeError(f"Agent exceeded its limit of {max_steps} steps.")
-```
-
-The harness owns the loop and the tool dispatch; the model only proposes the
-next answer or action. The step limit, allowlist, and argument checks are
-simple controls that make this toy safer and easier to inspect.
-
-Here is the runtime interaction for a request that uses a tool. If the model
-returns a tool call, the harness runs it and loops back to the model with the
-result. If the model returns text, the harness returns that answer to the user.
-
-```mermaid
-sequenceDiagram
-    actor User
-    participant CLI as cli.main
-    participant Harness as harness.run_agent
-    participant Model as demo_model.DemoModel
-    participant Dispatch as harness.execute_tool
-    participant Tool as tools.search_notes
-    database Notes as tools.NOTES
-
-    User->>CLI: Ask a question
-    CLI->>Harness: run_agent(request, model, tools)
-    Harness->>Harness: Build system and user messages
-    loop Up to max_steps
-        Harness->>Model: complete(messages, available_tools)
-        alt Model requests a tool
-            Model-->>Harness: ModelResponse(tool_call=ToolCall)
-            Harness->>Dispatch: execute_tool(call, registry)
-            Dispatch->>Dispatch: Check name and arguments
-            Dispatch->>Tool: run(arguments)
-            Tool->>Notes: Search note text
-            Notes-->>Tool: Matching note(s)
-            Tool-->>Dispatch: Tool result
-            Dispatch-->>Harness: Tool result
-            Harness->>Harness: Add call and result to messages
-        else Model returns an answer
-            Model-->>Harness: ModelResponse(content=...)
-            Harness-->>CLI: Final answer
-            CLI-->>User: Print answer
-        end
-    end
-```
-
-## 6. Run it
-
-Put this at the bottom of the same file:
-
-```python
-if __name__ == "__main__":
-    answer = run_agent(
-        "When is version 2.4 planned?",
-        model=DemoModel(),
-        available_tools=tools,
-    )
-    print(answer)
+uv sync
+uv run python examples/demo.py
 ```
 
 Expected output:
@@ -340,21 +29,243 @@ Expected output:
 According to the notes: Version 2.4 is planned for 2026-09-10.
 ```
 
-## What this harness contains
+[`examples/demo.py`](examples/demo.py) shows how to use the public Python API:
+it passes a request, the scripted `DemoModel`, and the `search_notes` tool
+registry to `run_agent`. The model asks the tool to search the repository's
+fixed in-memory notes, then returns the tool result as its answer. This is a
+deterministic teaching example—not a live LLM—and makes no model API calls.
+Change the request string in the script to try another question, or use the
+CLI shown below to supply a question without editing the script.
 
-- **Model interface:** `Model` and `ModelResponse` define how the harness
-  communicates with its decision-maker.
-- **Instructions and context:** `SYSTEM_PROMPT` and `messages` provide
-  task guidance and conversation history.
-- **Tools and tool registry:** `Tool` describes permitted capabilities, and
-  `tools` is the allowlist.
-- **Control loop:** `run_agent` asks for a decision, dispatches tool calls,
-  feeds results back, and stops on an answer or a step limit.
-- **Validation:** `execute_tool` checks requested tools and arguments before
-  execution.
-- **Environment:** `NOTES` is the tiny data source the tool can access.
+## Project layout
 
-This is a teaching example, not a production agent. A production harness
-typically adds a real model adapter, stronger schemas and authorization,
-timeouts, structured logging, retries, human approval for consequential
-actions, and tests for both tool behavior and the full loop.
+```text
+agentic-harness/
+├── pyproject.toml
+├── uv.lock
+├── README.md
+├── RUNBOOK.md
+├── examples/
+│   └── demo.py
+├── src/
+│   └── toy_agentic_harness/
+│       ├── __init__.py
+│       ├── cli.py
+│       ├── demo_model.py
+│       ├── harness.py
+│       ├── models.py
+│       └── tools.py
+└── tests/
+    └── test_harness.py
+```
+
+`pyproject.toml` declares the package metadata, Python floor, exact Hatchling
+build requirement (`1.33.0`), optional pytest development dependency
+(`9.2.0`), `toy-agent` console script, and `src/` package build configuration
+(`pyproject.toml::L1-L24`). These direct pins are the latest stable package
+releases on PyPI as of 2026-12-15; `uv.lock` locks the full dependency
+resolution. `uv` creates and synchronizes the project environment using the
+Python 3.12+ requirement from `pyproject.toml`. `__init__.py` re-exports the
+small public API
+(`src/toy_agentic_harness/__init__.py::L1-L15`).
+
+## Install and run
+
+From the project directory:
+
+```console
+uv sync --extra dev
+uv run --extra dev python -m pytest
+uv run python -m toy_agentic_harness.cli "When is version 2.4 planned?"
+```
+
+`uv sync --extra dev` installs the locked project and test dependencies into
+the local environment. `uv run` keeps that environment synchronized before
+running a command. The installed `toy-agent` console script runs the same CLI:
+
+```console
+uv run toy-agent "When is version 2.4 planned?"
+```
+
+Expected output:
+
+```text
+According to the notes: Version 2.4 is planned for 2026-09-10.
+```
+
+The console entry point is declared in `pyproject.toml::L16-L17`; `cli.py`
+parses a required question and optional `--max-steps` value, then builds the
+demo model and tool registry (`src/toy_agentic_harness/cli.py::L8-L31`).
+
+The same API can be used from Python:
+
+```python
+from toy_agentic_harness import DemoModel, create_demo_tools, run_agent
+
+answer = run_agent(
+    "When is version 2.4 planned?",
+    model=DemoModel(),
+    available_tools=create_demo_tools(),
+)
+print(answer)
+```
+
+## How the components fit together
+
+The diagram maps each responsibility to its source file. `cli.py` constructs
+the demo model and registry and passes them to `run_agent`; the harness asks
+the model for an answer or tool call, validates tool calls, and returns a final
+answer.
+
+```mermaid
+flowchart LR
+    User([User]) -->|question| CLI
+
+    subgraph Package["src/toy_agentic_harness/"]
+        CLI["cli.py<br/>main()"]
+        Harness["harness.py<br/>run_agent(), execute_tool()"]
+        Contracts["models.py<br/>Model, ModelResponse,<br/>ToolCall, Tool"]
+        Demo["demo_model.py<br/>DemoModel.complete()"]
+        ToolFactory["tools.py<br/>create_demo_tools()"]
+        Tool["search_notes()"]
+        Notes[("NOTES")]
+
+        CLI -->|passes model, tools, request| Harness
+        CLI -->|constructs| Demo
+        CLI -->|creates registry| ToolFactory
+        Harness -. uses contracts .-> Contracts
+        Demo -. implements Model .-> Contracts
+        ToolFactory -. creates Tool .-> Contracts
+        Harness -->|complete(messages, tools)| Demo
+        Demo -->|answer or ToolCall| Harness
+        Harness -->|validated registered call| Tool
+        ToolFactory -->|registry contains Tool| Harness
+        Tool --> Notes
+    end
+
+    Tool -->|result| Harness
+    Harness -->|answer| CLI
+    CLI --> User
+```
+
+The central data contracts are in `models.py`:
+
+- `Message` is a `dict[str, str]` used for conversation entries.
+- `ToolCall` names a tool and carries string arguments.
+- `ModelResponse` has optional answer text and optional `ToolCall`.
+- `Tool` names a capability, describes its required argument names, and holds
+  its Python function.
+- `Model` is a protocol requiring `complete(messages, available_tools)`.
+
+These are defined in `src/toy_agentic_harness/models.py::L7-L37`. A
+`ModelResponse` dataclass does not enforce that exactly one field is set;
+`run_agent` checks that at runtime (`src/toy_agentic_harness/harness.py::L43-L53`).
+
+## The request and tool-call cycle
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant CLI as cli.main
+    participant Harness as harness.run_agent
+    participant Model as DemoModel.complete
+    participant Dispatch as harness.execute_tool
+    participant Tool as tools.search_notes
+    database Notes as tools.NOTES
+
+    User->>CLI: Ask a question
+    CLI->>Harness: Pass request, model, tools
+    Harness->>Harness: Initialize system and user messages
+    loop At most max_steps model responses
+        Harness->>Model: complete(messages, available_tools)
+        alt Response contains a tool call only
+            Model-->>Harness: ModelResponse(tool_call=...)
+            Harness->>Dispatch: execute_tool(call, registry)
+            Dispatch->>Dispatch: Check allowlist and arguments
+            Dispatch->>Tool: Run registered function
+            Tool->>Notes: Search note text
+            Notes-->>Tool: Matching note(s)
+            Tool-->>Dispatch: Tool result
+            Dispatch-->>Harness: Tool result
+            Harness->>Harness: Append assistant call and tool result
+        else Response contains answer text only
+            Model-->>Harness: ModelResponse(content=...)
+            Harness-->>CLI: Final answer
+            CLI-->>User: Print answer
+        end
+    end
+```
+
+### Contracts and model
+
+`Model.complete` receives the conversation and the available `Tool` objects.
+`DemoModel` is a deterministic implementation of that protocol: before a tool
+result exists it requests `search_notes` with the full user request; after a
+tool result exists it returns text prefixed with “According to the notes”.
+It verifies that `search_notes` is among the available tools before making its
+first request. It does not interpret questions or generate tool calls using
+language-model reasoning (`src/toy_agentic_harness/demo_model.py::L6-L36`).
+
+The production-facing seam is the `Model` protocol in
+`src/toy_agentic_harness/models.py::L30-L37`. To connect a real model, provide
+an implementation of that protocol that translates provider responses into
+`ModelResponse` values. No provider SDK is included in this project.
+
+### Tool registry and lookup behavior
+
+`create_demo_tools()` returns a dictionary keyed by tool name. Its sole entry
+is `search_notes`, which takes exactly one string argument named `query`
+(`src/toy_agentic_harness/tools.py::L26-L34`). The fixed notes are defined at
+`src/toy_agentic_harness/tools.py::L3-L6`.
+
+The search is intentionally simple, not semantic: it lowercases query words,
+strips `.,?!` from their ends, ignores the common words `when`, `is`, `the`,
+`a`, `an`, `for`, and `of`, then returns notes containing every remaining
+term as a substring. If no note matches—or no significant terms remain—it
+returns `"No matching notes found."` (`src/toy_agentic_harness/tools.py::L8-L23`).
+
+### Harness control flow and validation
+
+`run_agent` starts with a system message and the user's request. On each step
+it calls `Model.complete` with the current messages and registered tools. It
+returns answer text, or dispatches the requested tool and appends the request
+and result to the conversation before asking the model again
+(`src/toy_agentic_harness/harness.py::L26-L67`).
+
+The loop requires `max_steps >= 1`. A response with neither content nor a tool
+call, or with both, raises `RuntimeError`. If all allowed steps are used
+without an answer, the loop also raises `RuntimeError`. One step is one model
+response; a response that uses a tool consumes a step, so the model needs a
+subsequent step to turn that result into an answer.
+
+Before calling a function, `execute_tool` checks that the requested name is in
+the registry, the argument names match the tool's requirements exactly, and
+all argument values are strings (`src/toy_agentic_harness/harness.py::L9-L23`).
+Invalid step limits and tool calls raise `ValueError`. Tool-function
+exceptions are not caught by the harness; they propagate to the caller.
+
+## Tests
+
+`uv run --extra dev python -m pytest` runs eight focused tests in
+`tests/test_harness.py::L11-L83`. They cover the demo request/tool/result
+round-trip, unknown tools, extra and non-string arguments, invalid and
+exhausted step limits, ambiguous model responses, and the demo tool schema and
+lookup result.
+
+## Scope and limitations
+
+This is a teaching harness, not a production agent:
+
+- `DemoModel` is scripted and makes no API calls.
+- The tool data is fixed in memory; conversation messages exist only during
+  one `run_agent` call.
+- Tool validation checks names and basic argument shape, not authorization or
+  domain-specific constraints.
+- There are no retries, timeouts, logging, persistent memory, or human
+  approval workflow.
+- The harness is bounded by model-response count, but an individual model or
+  tool call has no timeout.
+
+The harness/model boundary and tool execution path are deliberately small so
+they can be replaced or extended without changing the basic control-loop
+shape.
