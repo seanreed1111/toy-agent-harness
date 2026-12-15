@@ -31,11 +31,12 @@ Create and sync the project environment, including the test dependency:
 uv sync --extra dev
 ```
 
-The package requires Python 3.12 or newer (`pyproject.toml`). `uv` uses a
-compatible interpreter and `uv.lock` records the resolved dependency versions.
-The runtime package itself has no third-party dependencies; the `dev` extra
-installs pytest. If you specifically want to use Python 3.12, install it once
-with `uv python install 3.12`, then select it with
+The package requires Python 3.12 or newer
+([`pyproject.toml`](../../pyproject.toml)). `uv` uses a compatible interpreter
+and [`uv.lock`](../../uv.lock) records the resolved dependency versions. The
+runtime package itself has no third-party dependencies; the `dev` extra
+installs pytest. If you specifically want Python 3.12 and do not already have
+it, install it with `uv python install 3.12`, then select it with
 `uv sync --python 3.12 --extra dev`.
 
 ## 2. Run the demo
@@ -74,13 +75,12 @@ uv run toy-agent --max-steps 5 "When is version 2.4 planned?"
 
 The demo needs two model responses: one to request the tool and another to
 answer from its result. Setting `--max-steps 1` therefore raises a step-limit
-error. The CLI entry point and argument parsing are in
-[`cli.py`](src/toy_agentic_harness/cli.py).
+error. The CLI entry point and argument parsing are in [`cli.py`](cli.py).
 
 To see the same flow wired through the Python API, run the standalone example:
 
 ```powershell
-uv run python examples/demo.py
+uv run python -m toy_agentic_harness.demo
 ```
 
 It prints the same expected output shown above.
@@ -96,25 +96,23 @@ queries with terms that appear in a note, such as `version 2.4` or
 
 The request path is:
 
-1. [`cli.py`](src/toy_agentic_harness/cli.py) creates the demo model and tool
-   registry.
-2. [`harness.py`](src/toy_agentic_harness/harness.py) calls the model and
-   validates and dispatches any tool request.
-3. [`demo_model.py`](src/toy_agentic_harness/demo_model.py) deterministically
-   requests `search_notes` before returning an answer.
-4. [`tools.py`](src/toy_agentic_harness/tools.py) searches the fixed in-memory
-   notes.
+1. [`cli.py`](cli.py) creates the demo model and tool registry.
+2. [`harness.py`](harness.py) calls the model and validates and dispatches any
+   tool request.
+3. [`demo_model.py`](demo_model.py) deterministically requests `search_notes`
+   before returning an answer.
+4. [`tools.py`](tools.py) searches the fixed in-memory notes.
 5. The harness returns the model's answer and the CLI prints it.
 
 The shared contracts (`Model`, `ModelResponse`, `ToolCall`, and `Tool`) are
-defined in [`models.py`](src/toy_agentic_harness/models.py).
+defined in [`models.py`](models.py).
 
 ## 4. Use the harness from Python
 
-[`examples/demo.py`](examples/demo.py) is a runnable Python example using the
-public API (`DemoModel`, `create_demo_tools`, and `run_agent`). Change its
-request string to try another question, then run it from the repository root
-with `uv run python examples/demo.py`.
+[`demo.py`](demo.py) is a runnable Python example using the public API
+(`DemoModel`, `create_demo_tools`, and `run_agent`). Change its request string
+to try another question, then run it from the repository root with
+`uv run python -m toy_agentic_harness.demo`.
 
 ## 5. Adapt the harness
 
@@ -137,9 +135,9 @@ names to match the tool's declared `required_arguments` exactly; argument
 values must all be strings. A custom model must request your new tool by its
 registered name.
 
-The existing tool factory in [`tools.py`](src/toy_agentic_harness/tools.py)
-shows the project pattern. The demo model is a scripted example, not a general
-router that chooses tools from natural-language questions.
+The existing tool factory in [`tools.py`](tools.py) shows the project pattern.
+The demo model is a scripted example, not a general router that chooses tools
+from natural-language questions.
 
 ## 6. Run the tests
 
@@ -150,7 +148,8 @@ uv run --extra dev python -m pytest
 ```
 
 The tests cover the demo round trip, tool-call validation, response validation,
-and step limits. Add or update tests in `tests/` when changing behavior.
+and step limits. Add or update tests in
+`../../tests/toy_agentic_harness/` when changing behavior.
 
 ## Troubleshooting
 

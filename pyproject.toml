@@ -17,7 +17,10 @@ dev = ["pytest==9.2.0"]
 toy-agent = "toy_agentic_harness.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/toy_agentic_harness"]
+packages = [
+    "src/toy_agentic_harness",
+    "src/intermediate_agentic_harness",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
