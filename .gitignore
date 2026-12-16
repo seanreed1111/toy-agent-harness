@@ -12,3 +12,8 @@ dist/
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Local environment files (the template .env.example is tracked)
+.env
+.env.*
+!.env.example

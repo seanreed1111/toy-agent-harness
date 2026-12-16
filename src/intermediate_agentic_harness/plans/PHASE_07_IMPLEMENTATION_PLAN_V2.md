@@ -122,7 +122,9 @@ class OpenAIResponsesConfig:
     parallel_tool_calls: bool | None = None  # None = provider default (enabled)
     store: bool = False
     # __post_init__ validates every field, in the style of ExecutionLimits/RetryPolicy.
-    # Holds no API key: the SDK reads OPENAI_API_KEY itself.
+    # Holds no API key. Built from `Settings` (settings.py), the only module that
+    # reads the environment; `Settings.openai_api_key` is a SecretStr passed to
+    # the client explicitly.
 
 def is_strict_compatible(schema: JsonSchema) -> bool: ...
 def build_request(messages: Sequence[Message], tools: Sequence[ToolSpec],
@@ -381,7 +383,9 @@ with and without the extra, as appropriate. The demo makes no network call.
 
 - [ ] Steps 1–5 are done, and both offline test paths are green.
 - [ ] A dedicated OpenAI project and key exist for this repository, the key
-  is set as `OPENAI_API_KEY` from a secret store, and it isn't in any file.
+  is set as `OPENAI_API_KEY` from a secret store. It may also sit in a local,
+  git-ignored `.env` (read by `settings.py`), and never in a tracked file; the
+  CI git-secrets scan backs this up.
 - [ ] You have set the project budget (D10) and recorded the amount here:
   `$____`.
 - [ ] The project can access `gpt-6-luna` (D1). If not, stop and ask.
