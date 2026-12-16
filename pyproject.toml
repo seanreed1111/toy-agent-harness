@@ -8,17 +8,30 @@ version = "0.1.0"
 description = "A small, self-contained example of an agentic harness."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pydantic-settings>=2.16.4",
+]
 
 [project.optional-dependencies]
-dev = ["pytest==9.2.0"]
+openai = [
+    "openai>=3.70.0",
+]
+dev = [
+    "pytest==9.2.0",
+    "ruff>=0.17.7",
+    "ty>=1.4.0",
+]
 
 [project.scripts]
 toy-agent = "toy_agentic_harness.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/toy_agentic_harness"]
+packages = [
+    "src/toy_agentic_harness",
+    "src/intermediate_agentic_harness",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["live: billable real-provider tests; opt-in only"]

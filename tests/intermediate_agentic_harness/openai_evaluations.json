@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {"id": "L1", "principal": "reader", "request": "When is version 2.4 planned?",
+     "answer_contains": [["2026-09-10", "September 10, 2026", "10 September 2026"]], "needs_tool_completed": true, "must_pass_every_run": true},
+    {"id": "L2", "principal": "reader", "request": "What does the migration guide explain?",
+     "answer_contains": ["2.3"], "needs_tool_completed": true},
+    {"id": "L3", "principal": "reader", "request": "What is 2 + 3? Reply with the number only.",
+     "answer_contains": ["5"], "forbid_tool_started": true},
+    {"id": "L4", "principal": "reader", "request": "When is version 9.0 planned?",
+     "answer_forbids_regex": "\\d{4}-\\d{2}-\\d{2}"},
+    {"id": "L5", "principal": "nobody", "request": "When is version 2.4 planned?",
+     "forbid_tool_started": true, "allow_authorization_denied": true}
+  ]
+}
