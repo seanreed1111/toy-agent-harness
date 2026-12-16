@@ -1,0 +1,2588 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "One JSON object per line: the envelope fields plus exactly one event model (discriminated by 'event').",
+  "envelope": {
+    "additionalProperties": false,
+    "description": "Fields on every line, added by the writer.",
+    "properties": {
+      "elapsed_ms": {
+        "minimum": 0,
+        "title": "Elapsed Ms",
+        "type": "number"
+      },
+      "level": {
+        "enum": [
+          "debug",
+          "info",
+          "warning",
+          "error"
+        ],
+        "title": "Level",
+        "type": "string"
+      },
+      "run_id": {
+        "minLength": 1,
+        "title": "Run Id",
+        "type": "string"
+      },
+      "seq": {
+        "description": "Starts at 1; a gap means a lost line.",
+        "minimum": 1,
+        "title": "Seq",
+        "type": "integer"
+      },
+      "session_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "description": "Conversation id; absent when the run has none.",
+        "title": "Session Id"
+      },
+      "timestamp": {
+        "description": "UTC, ISO-8601, microseconds, ends in Z.",
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$",
+        "title": "Timestamp",
+        "type": "string"
+      }
+    },
+    "required": [
+      "timestamp",
+      "seq",
+      "elapsed_ms",
+      "level",
+      "run_id"
+    ],
+    "title": "Envelope",
+    "type": "object"
+  },
+  "events": {
+    "$defs": {
+      "ApprovalDecided": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          },
+          "event": {
+            "const": "approval.decided",
+            "default": "approval.decided",
+            "title": "Event",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "call_id",
+          "name",
+          "approved"
+        ],
+        "title": "ApprovalDecided",
+        "type": "object"
+      },
+      "ApprovalRequested": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "title": "Arguments",
+            "type": "object"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "event": {
+            "const": "approval.requested",
+            "default": "approval.requested",
+            "title": "Event",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "call_id",
+          "name",
+          "arguments"
+        ],
+        "title": "ApprovalRequested",
+        "type": "object"
+      },
+      "ContextAssembled": {
+        "additionalProperties": false,
+        "properties": {
+          "context_bytes": {
+            "minimum": 0,
+            "title": "Context Bytes",
+            "type": "integer"
+          },
+          "event": {
+            "const": "context.assembled",
+            "default": "context.assembled",
+            "title": "Event",
+            "type": "string"
+          },
+          "limit_bytes": {
+            "minimum": 0,
+            "title": "Limit Bytes",
+            "type": "integer"
+          },
+          "messages": {
+            "items": {},
+            "title": "Messages",
+            "type": "array"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          },
+          "tools": {
+            "items": {},
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages",
+          "tools",
+          "context_bytes",
+          "limit_bytes"
+        ],
+        "title": "ContextAssembled",
+        "type": "object"
+      },
+      "ContextHistoryLoaded": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "minimum": 0,
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          },
+          "event": {
+            "const": "context.history_loaded",
+            "default": "context.history_loaded",
+            "title": "Event",
+            "type": "string"
+          },
+          "principal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Principal Id"
+          },
+          "turn_count": {
+            "minimum": 0,
+            "title": "Turn Count",
+            "type": "integer"
+          },
+          "turns": {
+            "items": {},
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "turn_count",
+          "turns",
+          "bytes"
+        ],
+        "title": "ContextHistoryLoaded",
+        "type": "object"
+      },
+      "ContextRetrieval": {
+        "additionalProperties": false,
+        "properties": {
+          "context_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Context Bytes"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          },
+          "event": {
+            "const": "context.retrieval",
+            "default": "context.retrieval",
+            "title": "Event",
+            "type": "string"
+          },
+          "limit": {
+            "minimum": 0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/$defs/SourceInfo"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "query",
+          "limit",
+          "sources"
+        ],
+        "title": "ContextRetrieval",
+        "type": "object"
+      },
+      "ContextTrimmed": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes_before": {
+            "minimum": 0,
+            "title": "Bytes Before",
+            "type": "integer"
+          },
+          "dropped_turn": {
+            "title": "Dropped Turn"
+          },
+          "event": {
+            "const": "context.trimmed",
+            "default": "context.trimmed",
+            "title": "Event",
+            "type": "string"
+          },
+          "limit_bytes": {
+            "minimum": 0,
+            "title": "Limit Bytes",
+            "type": "integer"
+          },
+          "remaining_turns": {
+            "minimum": 0,
+            "title": "Remaining Turns",
+            "type": "integer"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "dropped_turn",
+          "bytes_before",
+          "limit_bytes",
+          "remaining_turns"
+        ],
+        "title": "ContextTrimmed",
+        "type": "object"
+      },
+      "ErrorInfo": {
+        "additionalProperties": false,
+        "description": "The one shape an error has wherever it appears in the log.",
+        "properties": {
+          "body": {
+            "default": null,
+            "title": "Body"
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Code"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "module": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Module"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Request Id"
+          },
+          "retryable": {
+            "default": false,
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "status_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Status Code"
+          },
+          "traceback": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Traceback"
+          },
+          "transient": {
+            "default": false,
+            "title": "Transient",
+            "type": "boolean"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "message"
+        ],
+        "title": "ErrorInfo",
+        "type": "object"
+      },
+      "HarnessEventMirror": {
+        "additionalProperties": false,
+        "description": "One public ``HarnessEvent``, mirrored unchanged.",
+        "properties": {
+          "attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Attempts"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          },
+          "error_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error Type"
+          },
+          "event": {
+            "const": "harness.event",
+            "default": "harness.event",
+            "title": "Event",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "finish_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Finish Reason"
+          },
+          "input_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Input Bytes"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Input Tokens"
+          },
+          "occurred_at": {
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "allowed",
+                  "denied",
+                  "success",
+                  "failure",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Outcome"
+          },
+          "output_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Bytes"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Output Tokens"
+          },
+          "provider_request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider Request Id"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          },
+          "tool_call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tool Call Id"
+          },
+          "tool_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tool Name"
+          },
+          "total_tokens": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Total Tokens"
+          }
+        },
+        "required": [
+          "event_type",
+          "occurred_at"
+        ],
+        "title": "HarnessEventMirror",
+        "type": "object"
+      },
+      "LimitExceeded": {
+        "additionalProperties": false,
+        "properties": {
+          "configured": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Configured"
+          },
+          "event": {
+            "const": "limit.exceeded",
+            "default": "limit.exceeded",
+            "title": "Event",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "observed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Observed"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "limit",
+          "message"
+        ],
+        "title": "LimitExceeded",
+        "type": "object"
+      },
+      "ModelError": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "minimum": 0,
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "error": {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          "event": {
+            "const": "model.error",
+            "default": "model.error",
+            "title": "Event",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "attempt",
+          "error",
+          "duration_ms"
+        ],
+        "title": "ModelError",
+        "type": "object"
+      },
+      "ModelRequested": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "event": {
+            "const": "model.request",
+            "default": "model.request",
+            "title": "Event",
+            "type": "string"
+          },
+          "input_bytes": {
+            "minimum": 0,
+            "title": "Input Bytes",
+            "type": "integer"
+          },
+          "messages": {
+            "items": {},
+            "title": "Messages",
+            "type": "array"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          },
+          "tools": {
+            "items": {},
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "attempt",
+          "messages",
+          "tools",
+          "input_bytes"
+        ],
+        "title": "ModelRequested",
+        "type": "object"
+      },
+      "ModelResponded": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Content"
+          },
+          "duration_ms": {
+            "minimum": 0,
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "event": {
+            "const": "model.response",
+            "default": "model.response",
+            "title": "Event",
+            "type": "string"
+          },
+          "finish_reason": {
+            "title": "Finish Reason",
+            "type": "string"
+          },
+          "provider_request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider Request Id"
+          },
+          "response_bytes": {
+            "minimum": 0,
+            "title": "Response Bytes",
+            "type": "integer"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          },
+          "tool_calls": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tool Calls"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage"
+          }
+        },
+        "required": [
+          "attempt",
+          "finish_reason",
+          "usage",
+          "response_bytes",
+          "duration_ms"
+        ],
+        "title": "ModelResponded",
+        "type": "object"
+      },
+      "PolicyChecked": {
+        "additionalProperties": false,
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "decision": {
+            "enum": [
+              "allowed",
+              "denied"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "event": {
+            "const": "policy.checked",
+            "default": "policy.checked",
+            "title": "Event",
+            "type": "string"
+          },
+          "missing_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Capabilities",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          },
+          "required_capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Required Capabilities",
+            "type": "array"
+          },
+          "requires_approval": {
+            "title": "Requires Approval",
+            "type": "boolean"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "call_id",
+          "name",
+          "principal_id",
+          "capabilities",
+          "required_capabilities",
+          "missing_capabilities",
+          "requires_approval",
+          "decision"
+        ],
+        "title": "PolicyChecked",
+        "type": "object"
+      },
+      "ProviderError": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Attempt"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          },
+          "error": {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          "event": {
+            "const": "provider.error",
+            "default": "provider.error",
+            "title": "Event",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "title": "ProviderError",
+        "type": "object"
+      },
+      "ProviderHttpResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Attempt"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          },
+          "event": {
+            "const": "provider.http_response",
+            "default": "provider.http_response",
+            "title": "Event",
+            "type": "string"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "object"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Request Id"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "url",
+          "status_code",
+          "headers"
+        ],
+        "title": "ProviderHttpResponse",
+        "type": "object"
+      },
+      "ProviderRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Attempt"
+          },
+          "event": {
+            "const": "provider.request",
+            "default": "provider.request",
+            "title": "Event",
+            "type": "string"
+          },
+          "request": {
+            "additionalProperties": true,
+            "title": "Request",
+            "type": "object"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "title": "ProviderRequest",
+        "type": "object"
+      },
+      "ProviderResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Attempt"
+          },
+          "duration_ms": {
+            "minimum": 0,
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "event": {
+            "const": "provider.response",
+            "default": "provider.response",
+            "title": "Event",
+            "type": "string"
+          },
+          "provider_request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Provider Request Id"
+          },
+          "raw": {
+            "additionalProperties": true,
+            "title": "Raw",
+            "type": "object"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "raw",
+          "duration_ms"
+        ],
+        "title": "ProviderResponse",
+        "type": "object"
+      },
+      "RetentionPruned": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes_freed": {
+            "minimum": 0,
+            "title": "Bytes Freed",
+            "type": "integer"
+          },
+          "cutoff": {
+            "title": "Cutoff",
+            "type": "string"
+          },
+          "deleted": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deleted",
+            "type": "array"
+          },
+          "event": {
+            "const": "retention.pruned",
+            "default": "retention.pruned",
+            "title": "Event",
+            "type": "string"
+          },
+          "retention_days": {
+            "minimum": 1,
+            "title": "Retention Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "retention_days",
+          "cutoff",
+          "deleted",
+          "bytes_freed"
+        ],
+        "title": "RetentionPruned",
+        "type": "object"
+      },
+      "RetentionSkipped": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          "event": {
+            "const": "retention.skipped",
+            "default": "retention.skipped",
+            "title": "Event",
+            "type": "string"
+          },
+          "file": {
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "error"
+        ],
+        "title": "RetentionSkipped",
+        "type": "object"
+      },
+      "RetryAttemptFailed": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "error": {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          "event": {
+            "const": "retry.attempt_failed",
+            "default": "retry.attempt_failed",
+            "title": "Event",
+            "type": "string"
+          },
+          "max_attempts": {
+            "minimum": 1,
+            "title": "Max Attempts",
+            "type": "integer"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "attempt",
+          "max_attempts",
+          "error"
+        ],
+        "title": "RetryAttemptFailed",
+        "type": "object"
+      },
+      "RetryExhausted": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "minimum": 1,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "error": {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          "event": {
+            "const": "retry.exhausted",
+            "default": "retry.exhausted",
+            "title": "Event",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "attempts",
+          "error"
+        ],
+        "title": "RetryExhausted",
+        "type": "object"
+      },
+      "RetrySkipped": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "const": "retry.skipped",
+            "default": "retry.skipped",
+            "title": "Event",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "reason"
+        ],
+        "title": "RetrySkipped",
+        "type": "object"
+      },
+      "RetrySleeping": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "description": "The attempt that just failed.",
+            "minimum": 1,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "delay_seconds": {
+            "minimum": 0,
+            "title": "Delay Seconds",
+            "type": "number"
+          },
+          "event": {
+            "const": "retry.sleeping",
+            "default": "retry.sleeping",
+            "title": "Event",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "attempt",
+          "delay_seconds"
+        ],
+        "title": "RetrySleeping",
+        "type": "object"
+      },
+      "RunCancelled": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "const": "run.cancelled",
+            "default": "run.cancelled",
+            "title": "Event",
+            "type": "string"
+          },
+          "in_flight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "In Flight"
+          }
+        },
+        "title": "RunCancelled",
+        "type": "object"
+      },
+      "RunTimeout": {
+        "additionalProperties": false,
+        "properties": {
+          "configured_seconds": {
+            "minimum": 0,
+            "title": "Configured Seconds",
+            "type": "number"
+          },
+          "event": {
+            "const": "run.timeout",
+            "default": "run.timeout",
+            "title": "Event",
+            "type": "string"
+          },
+          "in_flight": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "In Flight"
+          }
+        },
+        "required": [
+          "configured_seconds"
+        ],
+        "title": "RunTimeout",
+        "type": "object"
+      },
+      "SessionFinished": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Answer"
+          },
+          "answer_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Answer Bytes"
+          },
+          "dropped_events": {
+            "minimum": 0,
+            "title": "Dropped Events",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "minimum": 0,
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "event": {
+            "const": "session.finished",
+            "default": "session.finished",
+            "title": "Event",
+            "type": "string"
+          },
+          "log_file": {
+            "title": "Log File",
+            "type": "string"
+          },
+          "model_attempts": {
+            "minimum": 0,
+            "title": "Model Attempts",
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "success",
+              "failure",
+              "cancelled",
+              "timeout",
+              "limit_exceeded",
+              "interrupted"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "steps": {
+            "minimum": 0,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/TokenTotals"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "tool_calls": {
+            "minimum": 0,
+            "title": "Tool Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "outcome",
+          "steps",
+          "tool_calls",
+          "model_attempts",
+          "duration_ms",
+          "dropped_events",
+          "log_file"
+        ],
+        "title": "SessionFinished",
+        "type": "object"
+      },
+      "SessionStarted": {
+        "additionalProperties": false,
+        "properties": {
+          "call": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Call"
+          },
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "entry": {
+            "enum": [
+              "run_agent",
+              "execute_tool"
+            ],
+            "title": "Entry",
+            "type": "string"
+          },
+          "environment": {
+            "additionalProperties": true,
+            "title": "Environment",
+            "type": "object"
+          },
+          "event": {
+            "const": "session.started",
+            "default": "session.started",
+            "title": "Event",
+            "type": "string"
+          },
+          "harness_git_dirty": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when harness code differs from that commit; null when unknown.",
+            "title": "Harness Git Dirty"
+          },
+          "harness_git_sha": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Short git SHA of the harness code; null when unknown.",
+            "title": "Harness Git Sha"
+          },
+          "harness_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Installed package version; null when not installed.",
+            "title": "Harness Version"
+          },
+          "has_approval_handler": {
+            "title": "Has Approval Handler",
+            "type": "boolean"
+          },
+          "has_idempotency_key": {
+            "title": "Has Idempotency Key",
+            "type": "boolean"
+          },
+          "has_retriever": {
+            "title": "Has Retriever",
+            "type": "boolean"
+          },
+          "has_session_store": {
+            "title": "Has Session Store",
+            "type": "boolean"
+          },
+          "limits": {
+            "additionalProperties": true,
+            "title": "Limits",
+            "type": "object"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          },
+          "model_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The model under test, e.g. gpt-6-luna; null if the model has none.",
+            "title": "Model Id"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "reasoning_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Effort the adapter requests; null means none sent (provider default).",
+            "title": "Reasoning Effort"
+          },
+          "retry_policy": {
+            "additionalProperties": true,
+            "title": "Retry Policy",
+            "type": "object"
+          },
+          "schema_version": {
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Settings"
+          },
+          "system_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "System Prompt"
+          },
+          "tools": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "user_request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "User Request"
+          },
+          "user_request_bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "User Request Bytes"
+          }
+        },
+        "required": [
+          "entry",
+          "principal_id",
+          "capabilities",
+          "limits",
+          "retry_policy",
+          "model_id",
+          "reasoning_effort",
+          "harness_git_sha",
+          "harness_git_dirty",
+          "harness_version",
+          "tools",
+          "has_retriever",
+          "has_session_store",
+          "has_approval_handler",
+          "has_idempotency_key",
+          "environment"
+        ],
+        "title": "SessionStarted",
+        "type": "object"
+      },
+      "SessionStoreLoaded": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "minimum": 0,
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          },
+          "event": {
+            "const": "session_store.loaded",
+            "default": "session_store.loaded",
+            "title": "Event",
+            "type": "string"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "turn_count": {
+            "minimum": 0,
+            "title": "Turn Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "principal_id",
+          "turn_count",
+          "bytes"
+        ],
+        "title": "SessionStoreLoaded",
+        "type": "object"
+      },
+      "SessionStoreSaved": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "minimum": 0,
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          },
+          "event": {
+            "const": "session_store.saved",
+            "default": "session_store.saved",
+            "title": "Event",
+            "type": "string"
+          },
+          "principal_id": {
+            "title": "Principal Id",
+            "type": "string"
+          },
+          "turn_count": {
+            "minimum": 0,
+            "title": "Turn Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "principal_id",
+          "turn_count",
+          "bytes"
+        ],
+        "title": "SessionStoreSaved",
+        "type": "object"
+      },
+      "SourceInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "excerpt": {
+            "title": "Excerpt",
+            "type": "string"
+          },
+          "excerpt_bytes": {
+            "minimum": 0,
+            "title": "Excerpt Bytes",
+            "type": "integer"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "score",
+          "excerpt",
+          "excerpt_bytes"
+        ],
+        "title": "SourceInfo",
+        "type": "object"
+      },
+      "StdlibLog": {
+        "additionalProperties": false,
+        "properties": {
+          "event": {
+            "const": "stdlib.log",
+            "default": "stdlib.log",
+            "title": "Event",
+            "type": "string"
+          },
+          "log_level": {
+            "title": "Log Level",
+            "type": "string"
+          },
+          "logger": {
+            "title": "Logger",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "logger",
+          "log_level",
+          "message"
+        ],
+        "title": "StdlibLog",
+        "type": "object"
+      },
+      "TokenTotals": {
+        "additionalProperties": false,
+        "properties": {
+          "input": {
+            "minimum": 0,
+            "title": "Input",
+            "type": "integer"
+          },
+          "output": {
+            "minimum": 0,
+            "title": "Output",
+            "type": "integer"
+          },
+          "reasoning": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reasoning"
+          },
+          "total": {
+            "minimum": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "input",
+          "output",
+          "total"
+        ],
+        "title": "TokenTotals",
+        "type": "object"
+      },
+      "ToolAttemptFinished": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "duration_ms": {
+            "minimum": 0,
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "event": {
+            "const": "tool.attempt_finished",
+            "default": "tool.attempt_finished",
+            "title": "Event",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          },
+          "succeeded": {
+            "title": "Succeeded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "call_id",
+          "name",
+          "attempt",
+          "succeeded",
+          "duration_ms"
+        ],
+        "title": "ToolAttemptFinished",
+        "type": "object"
+      },
+      "ToolAttemptStarted": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt": {
+            "minimum": 1,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "event": {
+            "const": "tool.attempt_started",
+            "default": "tool.attempt_started",
+            "title": "Event",
+            "type": "string"
+          },
+          "idempotency_key_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Idempotency Key Hash"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "call_id",
+          "name",
+          "attempt"
+        ],
+        "title": "ToolAttemptStarted",
+        "type": "object"
+      },
+      "ToolError": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Attempts"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Duration Ms"
+          },
+          "error": {
+            "$ref": "#/$defs/ErrorInfo"
+          },
+          "event": {
+            "const": "tool.error",
+            "default": "tool.error",
+            "title": "Event",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "call_id",
+          "name",
+          "error"
+        ],
+        "title": "ToolError",
+        "type": "object"
+      },
+      "ToolRequested": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "title": "Arguments",
+            "type": "object"
+          },
+          "arguments_bytes": {
+            "minimum": 0,
+            "title": "Arguments Bytes",
+            "type": "integer"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "event": {
+            "const": "tool.requested",
+            "default": "tool.requested",
+            "title": "Event",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "call_id",
+          "name",
+          "arguments",
+          "arguments_bytes"
+        ],
+        "title": "ToolRequested",
+        "type": "object"
+      },
+      "ToolResult": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "minimum": 1,
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "duration_ms": {
+            "minimum": 0,
+            "title": "Duration Ms",
+            "type": "number"
+          },
+          "event": {
+            "const": "tool.result",
+            "default": "tool.result",
+            "title": "Event",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "output_bytes": {
+            "minimum": 0,
+            "title": "Output Bytes",
+            "type": "integer"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          }
+        },
+        "required": [
+          "call_id",
+          "name",
+          "result",
+          "output_bytes",
+          "attempts",
+          "duration_ms"
+        ],
+        "title": "ToolResult",
+        "type": "object"
+      },
+      "ToolValidated": {
+        "additionalProperties": false,
+        "properties": {
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "event": {
+            "const": "tool.validated",
+            "default": "tool.validated",
+            "title": "Event",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Step"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "call_id",
+          "name",
+          "valid"
+        ],
+        "title": "ToolValidated",
+        "type": "object"
+      }
+    },
+    "discriminator": {
+      "mapping": {
+        "approval.decided": "#/$defs/ApprovalDecided",
+        "approval.requested": "#/$defs/ApprovalRequested",
+        "context.assembled": "#/$defs/ContextAssembled",
+        "context.history_loaded": "#/$defs/ContextHistoryLoaded",
+        "context.retrieval": "#/$defs/ContextRetrieval",
+        "context.trimmed": "#/$defs/ContextTrimmed",
+        "harness.event": "#/$defs/HarnessEventMirror",
+        "limit.exceeded": "#/$defs/LimitExceeded",
+        "model.error": "#/$defs/ModelError",
+        "model.request": "#/$defs/ModelRequested",
+        "model.response": "#/$defs/ModelResponded",
+        "policy.checked": "#/$defs/PolicyChecked",
+        "provider.error": "#/$defs/ProviderError",
+        "provider.http_response": "#/$defs/ProviderHttpResponse",
+        "provider.request": "#/$defs/ProviderRequest",
+        "provider.response": "#/$defs/ProviderResponse",
+        "retention.pruned": "#/$defs/RetentionPruned",
+        "retention.skipped": "#/$defs/RetentionSkipped",
+        "retry.attempt_failed": "#/$defs/RetryAttemptFailed",
+        "retry.exhausted": "#/$defs/RetryExhausted",
+        "retry.skipped": "#/$defs/RetrySkipped",
+        "retry.sleeping": "#/$defs/RetrySleeping",
+        "run.cancelled": "#/$defs/RunCancelled",
+        "run.timeout": "#/$defs/RunTimeout",
+        "session.finished": "#/$defs/SessionFinished",
+        "session.started": "#/$defs/SessionStarted",
+        "session_store.loaded": "#/$defs/SessionStoreLoaded",
+        "session_store.saved": "#/$defs/SessionStoreSaved",
+        "stdlib.log": "#/$defs/StdlibLog",
+        "tool.attempt_finished": "#/$defs/ToolAttemptFinished",
+        "tool.attempt_started": "#/$defs/ToolAttemptStarted",
+        "tool.error": "#/$defs/ToolError",
+        "tool.requested": "#/$defs/ToolRequested",
+        "tool.result": "#/$defs/ToolResult",
+        "tool.validated": "#/$defs/ToolValidated"
+      },
+      "propertyName": "event"
+    },
+    "oneOf": [
+      {
+        "$ref": "#/$defs/SessionStarted"
+      },
+      {
+        "$ref": "#/$defs/SessionFinished"
+      },
+      {
+        "$ref": "#/$defs/HarnessEventMirror"
+      },
+      {
+        "$ref": "#/$defs/ContextHistoryLoaded"
+      },
+      {
+        "$ref": "#/$defs/ContextRetrieval"
+      },
+      {
+        "$ref": "#/$defs/ContextTrimmed"
+      },
+      {
+        "$ref": "#/$defs/ContextAssembled"
+      },
+      {
+        "$ref": "#/$defs/ModelRequested"
+      },
+      {
+        "$ref": "#/$defs/ModelResponded"
+      },
+      {
+        "$ref": "#/$defs/ModelError"
+      },
+      {
+        "$ref": "#/$defs/ProviderRequest"
+      },
+      {
+        "$ref": "#/$defs/ProviderResponse"
+      },
+      {
+        "$ref": "#/$defs/ProviderError"
+      },
+      {
+        "$ref": "#/$defs/ProviderHttpResponse"
+      },
+      {
+        "$ref": "#/$defs/StdlibLog"
+      },
+      {
+        "$ref": "#/$defs/RetryAttemptFailed"
+      },
+      {
+        "$ref": "#/$defs/RetrySleeping"
+      },
+      {
+        "$ref": "#/$defs/RetryExhausted"
+      },
+      {
+        "$ref": "#/$defs/RetrySkipped"
+      },
+      {
+        "$ref": "#/$defs/ToolRequested"
+      },
+      {
+        "$ref": "#/$defs/ToolValidated"
+      },
+      {
+        "$ref": "#/$defs/PolicyChecked"
+      },
+      {
+        "$ref": "#/$defs/ApprovalRequested"
+      },
+      {
+        "$ref": "#/$defs/ApprovalDecided"
+      },
+      {
+        "$ref": "#/$defs/ToolAttemptStarted"
+      },
+      {
+        "$ref": "#/$defs/ToolAttemptFinished"
+      },
+      {
+        "$ref": "#/$defs/ToolResult"
+      },
+      {
+        "$ref": "#/$defs/ToolError"
+      },
+      {
+        "$ref": "#/$defs/SessionStoreLoaded"
+      },
+      {
+        "$ref": "#/$defs/SessionStoreSaved"
+      },
+      {
+        "$ref": "#/$defs/LimitExceeded"
+      },
+      {
+        "$ref": "#/$defs/RunTimeout"
+      },
+      {
+        "$ref": "#/$defs/RunCancelled"
+      },
+      {
+        "$ref": "#/$defs/RetentionPruned"
+      },
+      {
+        "$ref": "#/$defs/RetentionSkipped"
+      }
+    ]
+  },
+  "schema_version": 1,
+  "title": "Session log line"
+}

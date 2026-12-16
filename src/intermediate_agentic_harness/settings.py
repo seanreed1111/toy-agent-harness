@@ -28,6 +28,7 @@ by git (see ``.gitignore``); never commit it, and start from ``.env.example``.
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import AliasChoices, Field, SecretStr, model_validator
@@ -39,6 +40,7 @@ from pydantic_settings import (
 
 from intermediate_agentic_harness.execution import ExecutionLimits
 from intermediate_agentic_harness.reliability import RetryPolicy
+from intermediate_agentic_harness.session_log import NullRecorder, SessionRecorder
 
 ReasoningEffort = Literal["minimal", "low", "medium", "high"]
 
@@ -111,6 +113,15 @@ class Settings(BaseSettings):
     # False is the safe default: responses are not retained by the provider.
     openai_stores_responses: bool = False
 
+    # --- Session log (see plans/SESSION_LOGGING_STRUCTLOG_PLAN.md) --------
+    # One JSON Lines file per run, holding full prompts, answers and tool
+    # output in clear text. Off by default; turn it on for real-model runs.
+    session_log_is_on: bool = False
+    # A relative path is resolved against the current working directory.
+    session_log_dir: Path = Path("logs/sessions")
+    # Files older than this many days are deleted when a new session opens.
+    session_log_retention_days: int = Field(default=7, ge=1, le=36_500)
+
     @model_validator(mode="after")
     def _delays_are_ordered(self) -> Settings:
         if self.retry_initial_delay_seconds > self.retry_max_delay_seconds:
@@ -146,6 +157,21 @@ class Settings(BaseSettings):
             max_attempts=self.retry_max_attempts,
             initial_delay_seconds=self.retry_initial_delay_seconds,
             max_delay_seconds=self.retry_max_delay_seconds,
+        )
+
+    def session_recorder(self) -> SessionRecorder | NullRecorder:
+        """Build the session log recorder; a no-op one when logging is off."""
+        if not self.session_log_is_on:
+            return NullRecorder()
+        secrets = (
+            [self.openai_api_key.get_secret_value()]
+            if self.openai_api_key is not None
+            else []
+        )
+        return SessionRecorder(
+            self.session_log_dir,
+            retention_days=self.session_log_retention_days,
+            secrets=secrets,
         )
 
 

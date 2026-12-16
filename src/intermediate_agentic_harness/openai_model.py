@@ -395,6 +395,11 @@ class OpenAIResponsesModel:
             client if client is not None else _default_client(config, api_key)
         )
 
+    @property
+    def config(self) -> OpenAIResponsesConfig:
+        """The adapter settings (frozen, holds no API key); logged per run."""
+        return self._config
+
     async def complete(
         self,
         messages: Sequence[Message],

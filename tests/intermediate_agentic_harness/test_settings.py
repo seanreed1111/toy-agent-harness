@@ -25,6 +25,9 @@ ENV_NAMES = (
     "HARNESS_OPENAI_STORES_RESPONSES",
     "HARNESS_OPENAI_ALLOWS_PARALLEL_TOOL_CALLS",
     "HARNESS_OPENAI_REASONING_EFFORT",
+    "HARNESS_SESSION_LOG_IS_ON",
+    "HARNESS_SESSION_LOG_DIR",
+    "HARNESS_SESSION_LOG_RETENTION_DAYS",
     "OPENAI_API_KEY",
 )
 
@@ -401,3 +404,49 @@ def test_default_search_depth_reaches_far_ancestors() -> None:
 def test_dotenv_with_a_utf8_bom_is_read_correctly(tmp_path: Path) -> None:
     (tmp_path / ".env").write_bytes(b"\xef\xbb\xbfHARNESS_MAX_STEPS=8\n")
     assert Settings().max_steps == 8
+
+
+def test_session_log_is_off_and_keeps_seven_days_by_default() -> None:
+    settings = Settings()
+    assert settings.session_log_is_on is False
+    assert settings.session_log_dir == Path("logs/sessions")
+    assert settings.session_log_retention_days == 7
+
+
+def test_session_log_settings_are_read_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("HARNESS_SESSION_LOG_IS_ON", "true")
+    monkeypatch.setenv("HARNESS_SESSION_LOG_DIR", str(tmp_path / "runs"))
+    monkeypatch.setenv("HARNESS_SESSION_LOG_RETENTION_DAYS", "30")
+    settings = Settings()
+    assert settings.session_log_is_on is True
+    assert settings.session_log_dir == tmp_path / "runs"
+    assert settings.session_log_retention_days == 30
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "week"])
+def test_session_log_retention_must_be_a_positive_whole_number_of_days(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("HARNESS_SESSION_LOG_RETENTION_DAYS", value)
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_session_log_switch_rejects_a_non_boolean(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HARNESS_SESSION_LOG_IS_ON", "maybe")
+    with pytest.raises(ValidationError):
+        Settings()
+
+
+def test_env_example_lists_every_session_log_setting() -> None:
+    template = (Path(__file__).parents[2] / ".env.example").read_text(encoding="utf-8")
+    for name in (
+        "HARNESS_SESSION_LOG_IS_ON",
+        "HARNESS_SESSION_LOG_DIR",
+        "HARNESS_SESSION_LOG_RETENTION_DAYS",
+    ):
+        assert f"{name}=" in template

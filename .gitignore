@@ -163,3 +163,6 @@ $RECYCLE.BIN/
 
 # Phase 07 live evaluation results (untracked)
 .live-results/
+
+# Per-session structured run logs (full prompts and tool output in clear text)
+logs/
