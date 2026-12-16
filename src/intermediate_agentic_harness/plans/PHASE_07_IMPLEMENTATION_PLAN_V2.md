@@ -2,7 +2,7 @@
 
 > **Status:** Approved for implementation; work has not started.
 >
-> **Replaces:** [`PHASE_07_IMPLEMENTATION_PLAN.md`](../PHASE_07_IMPLEMENTATION_PLAN.md) (v1).
+> **Replaces:** [`PHASE_07_IMPLEMENTATION_PLAN.md`](PHASE_07_IMPLEMENTATION_PLAN.md) (v1).
 > The changes come from [`PHASE_07_PLAN_REVIEW.md`](PHASE_07_PLAN_REVIEW.md),
 > whose recommendations were all accepted. [Section 12](#12-changes-from-v1)
 > maps each change to its review item.

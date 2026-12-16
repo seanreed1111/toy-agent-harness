@@ -1,6 +1,6 @@
 # Review: Phase 07 Implementation Plan (OpenAI Responses Integration)
 
-> **Reviewed document:** [`PHASE_07_IMPLEMENTATION_PLAN.md`](../PHASE_07_IMPLEMENTATION_PLAN.md)
+> **Reviewed document:** [`PHASE_07_IMPLEMENTATION_PLAN.md`](PHASE_07_IMPLEMENTATION_PLAN.md)
 > (commit `41351b3`, branch `phase-07-openai-provider`)
 >
 > **Review date:** 2026-12-15

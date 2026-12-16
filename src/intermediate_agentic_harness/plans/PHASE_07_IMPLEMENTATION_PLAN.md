@@ -15,7 +15,7 @@
 Phase 06 established a provider-neutral `Model` protocol, normalized
 `ModelResponse` metadata, offline fake-adapter tests, and a small deterministic
 golden set. It intentionally did not include a live SDK or network request.
-The [Real LLM Testing Guide](REAL_LLM_TESTING_GUIDE.md) describes the gap.
+The [Real LLM Testing Guide](../REAL_LLM_TESTING_GUIDE.md) describes the gap.
 
 Phase 07 will implement the first concrete adapter so a developer can verify
 the whole path:

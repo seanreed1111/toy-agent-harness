@@ -538,8 +538,10 @@ provider function calls are proposals, and only registered local tools pass
 through policy checks and execution controls. Provider-hosted tools are out
 of scope.
 
-The detailed plan and user-review checkpoints are in
-[`PHASE_07_IMPLEMENTATION_PLAN.md`](PHASE_07_IMPLEMENTATION_PLAN.md). Phase 07
+The original plan is in
+[`plans/PHASE_07_IMPLEMENTATION_PLAN.md`](plans/PHASE_07_IMPLEMENTATION_PLAN.md);
+the approved revision is
+[`plans/PHASE_07_IMPLEMENTATION_PLAN_V2.md`](plans/PHASE_07_IMPLEMENTATION_PLAN_V2.md). Phase 07
 is planned only; no provider SDK or live API behavior is implemented yet.
 
 Phases can overlap when there is a concrete use case, but do not add a provider
