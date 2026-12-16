@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "agentic_harness",
+  "project_id": "1c85adeb-6c8d-47c7-9342-668c3f708bab"
+}
