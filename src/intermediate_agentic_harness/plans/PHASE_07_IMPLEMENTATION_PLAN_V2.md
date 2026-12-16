@@ -116,8 +116,8 @@ class ResponsesClient(Protocol):          # the narrow injection boundary
 @dataclass(frozen=True, slots=True)
 class OpenAIResponsesConfig:
     model_id: str = "gpt-6-luna"
-    max_output_tokens: int = 4096          # placeholder; set from smoke-test data (Step 6)
-    request_timeout_seconds: float = 30.0
+    max_output_tokens: int = 16384         # placeholder; set from smoke-test data (Step 6)
+    request_timeout_seconds: float = 60.0  # the real defaults live in settings.py
     reasoning_effort: str | None = None    # None = provider default
     parallel_tool_calls: bool | None = None  # None = provider default (enabled)
     store: bool = False
@@ -371,10 +371,11 @@ factory.
 5. Both new test modules that need the SDK start with
    `pytest.importorskip("openai")`.
 
-Starting values for the live limits, to be tuned after the smoke test:
-`ExecutionLimits(timeout_seconds=120, max_steps=3, max_tool_calls=3)`,
-`RetryPolicy(max_attempts=2, initial_delay_seconds=1.0,
-max_delay_seconds=4.0)`, `request_timeout_seconds=30`.
+Starting values for the live limits, to be tuned after the smoke test, are the
+defaults in `settings.py`: `timeout_seconds=240`, `max_steps=5`,
+`max_tool_calls=10`, `max_attempts=3`, `initial_delay_seconds=1.0`,
+`max_delay_seconds=8.0`, `request_timeout_seconds=60`. They satisfy the rule
+above: 60 × 3 + 3 s of backoff = 183 s fits inside 240 s.
 
 **Exit:** all Phase 06 tests pass unchanged. The new offline tests pass both
 with and without the extra, as appropriate. The demo makes no network call.

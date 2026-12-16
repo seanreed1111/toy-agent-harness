@@ -52,10 +52,36 @@ def clean_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     get_settings.cache_clear()
 
 
-def test_defaults_match_the_core_dataclasses() -> None:
+def test_unlisted_limits_keep_the_core_defaults() -> None:
+    limits = Settings().execution_limits()
+    core = ExecutionLimits()
+    assert limits.max_steps == core.max_steps
+    assert limits.max_tool_calls == core.max_tool_calls
+    assert limits.max_context_bytes == core.max_context_bytes
+    assert Settings().retry_policy().max_attempts == RetryPolicy().max_attempts
+
+
+def test_live_defaults_are_more_patient_than_the_demo_defaults() -> None:
     settings = Settings()
-    assert settings.execution_limits() == ExecutionLimits()
-    assert settings.retry_policy() == RetryPolicy()
+    assert (
+        settings.execution_limits().timeout_seconds > ExecutionLimits().timeout_seconds
+    )
+    assert (
+        settings.retry_policy().initial_delay_seconds
+        > RetryPolicy().initial_delay_seconds
+    )
+    # The plan's rule: request timeout x attempts (plus backoff) fits in the run.
+    backoff = sum(
+        min(
+            settings.retry_initial_delay_seconds * 2**i,
+            settings.retry_max_delay_seconds,
+        )
+        for i in range(settings.retry_max_attempts - 1)
+    )
+    worst_case = (
+        settings.openai_request_timeout_seconds * settings.retry_max_attempts + backoff
+    )
+    assert worst_case <= settings.timeout_seconds
     assert settings.openai_api_key is None
     assert settings.openai_stores_responses is False
     assert settings.openai_allows_parallel_tool_calls is None
@@ -132,14 +158,14 @@ def test_get_settings_is_cached(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_defaults_have_the_documented_literal_values() -> None:
     settings = Settings()
-    assert (settings.timeout_seconds, settings.max_steps) == (30.0, 5)
+    assert (settings.timeout_seconds, settings.max_steps) == (240.0, 5)
     assert settings.max_tool_calls == 10
     assert settings.retry_max_attempts == 3
-    assert settings.retry_initial_delay_seconds == 0.1
-    assert settings.retry_max_delay_seconds == 1.0
+    assert settings.retry_initial_delay_seconds == 1.0
+    assert settings.retry_max_delay_seconds == 8.0
     assert settings.openai_model_id == "gpt-6-luna"
-    assert settings.openai_max_output_tokens == 4096
-    assert settings.openai_request_timeout_seconds == 30.0
+    assert settings.openai_max_output_tokens == 16384
+    assert settings.openai_request_timeout_seconds == 60.0
     assert settings.openai_reasoning_effort is None
 
 
@@ -234,7 +260,7 @@ def test_dotenv_file_overrides_defaults(tmp_path: Path) -> None:
     assert settings.max_steps == 8
     assert settings.openai_api_key is not None
     assert settings.openai_api_key.get_secret_value() == "sk-from-file"
-    assert settings.timeout_seconds == 30.0  # untouched keys keep defaults
+    assert settings.timeout_seconds == 240.0  # untouched keys keep defaults
 
 
 def test_missing_dotenv_file_uses_defaults() -> None:

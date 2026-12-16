@@ -69,14 +69,21 @@ class Settings(BaseSettings):
     # pydantic-settings, so check variable names against the fields below.
 
     # --- Execution limits (see ExecutionLimits) ---------------------------
-    timeout_seconds: float = Field(default=30.0, gt=0, allow_inf_nan=False)
+    # The run timeout covers the whole run: every model turn, retry and tool
+    # call. It must hold openai_request_timeout_seconds x retry_max_attempts plus
+    # the backoff (60 x 3 + 3 = 183 s), so 240 s lets one slow turn use all three
+    # attempts. The core dataclass default (30 s) is meant for the offline demo.
+    timeout_seconds: float = Field(default=240.0, gt=0, allow_inf_nan=False)
     max_steps: int = Field(default=5, ge=1)
     max_tool_calls: int = Field(default=10, ge=0)
 
     # --- Retry policy (see RetryPolicy) -----------------------------------
+    # Three attempts in total, because every retried request may be billed. The
+    # delay doubles from 1 s up to the 8 s cap; 0.1 s is too short for a
+    # rate-limited or overloaded API, and Retry-After is not read (decision D9).
     retry_max_attempts: int = Field(default=3, ge=1)
-    retry_initial_delay_seconds: float = Field(default=0.1, ge=0, allow_inf_nan=False)
-    retry_max_delay_seconds: float = Field(default=1.0, ge=0, allow_inf_nan=False)
+    retry_initial_delay_seconds: float = Field(default=1.0, ge=0, allow_inf_nan=False)
+    retry_max_delay_seconds: float = Field(default=8.0, ge=0, allow_inf_nan=False)
 
     # --- OpenAI Responses adapter (Phase 07) ------------------------------
     # The key is read from the conventional OPENAI_API_KEY name, not
@@ -88,9 +95,15 @@ class Settings(BaseSettings):
         repr=False,
     )
     openai_model_id: str = Field(default="gpt-6-luna", min_length=1)
-    openai_max_output_tokens: int = Field(default=4096, ge=1)
+    # Reasoning tokens count against this cap, and a response cut off by it is a
+    # permanent error (decision D4). Too low fails runs; too high only raises the
+    # worst-case cost per call. Placeholder until the live smoke test (Step 6).
+    openai_max_output_tokens: int = Field(default=16384, ge=1)
+    # Per request. A request that times out is retried and may be billed again,
+    # so a slow but valid answer must not be cut off. Keep it at or below the run
+    # timeout, which is the hard stop.
     openai_request_timeout_seconds: float = Field(
-        default=30.0, gt=0, allow_inf_nan=False
+        default=60.0, gt=0, allow_inf_nan=False
     )
     openai_reasoning_effort: ReasoningEffort | None = None
     # None means "use the provider default" (parallel calls enabled).
