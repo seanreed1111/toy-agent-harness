@@ -1,19 +1,162 @@
-.venv/
+# Based on the python-dev-toolkit gitignore template. Commit uv.lock; do not ignore it.
+
+# --- Python: bytecode and extensions ---------------------------------------
 __pycache__/
-.pytest_cache/
 *.py[cod]
-*.egg-info/
+*$py.class
+*.so
+*.pyd
+
+# --- Python: packaging and build output ------------------------------------
 build/
 dist/
+develop-eggs/
+downloads/
+eggs/
+.eggs/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+pip-wheel-metadata/
+pip-log.txt
+pip-delete-this-directory.txt
 
-# Beads / Dolt files (added by bd init)
+# --- Python: virtual environments ------------------------------------------
+.venv/
+venv/
+env/
+ENV/
+.python-environments/
+.pdm-python
+.pdm-build/
+__pypackages__/
+
+# --- Tooling caches and reports --------------------------------------------
+.pytest_cache/
+.ruff_cache/
+.ty_cache/
+.hypothesis/
+.mutmut-cache/
+mutants/
+.cache/
+.tox/
+.nox/
+.hatch/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.cover
+nosetests.xml
+.benchmarks/
+.pyre/
+.pytype/
+cython_debug/
+profile_default/
+.ipynb_checkpoints/
+*.log
+*.prof
+local_settings.py
+instance/
+.webassets-cache
+.scrapy
+docs/_build/
+site/
+target/
+
+# --- Environment files and secrets (the template .env.example is tracked) --
+.env
+.env.*
+.*.env
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+.claude/settings.local.json
+
+# --- Local data files -------------------------------------------------------
+*.sqlite
+*.sqlite3
+
+# --- Beads / Dolt files (added by bd init) ----------------------------------
+# Only the Dolt data and local credentials are ignored; the rest of .beads/
+# (config, hooks, issues export) is meant to be committed. If `bd init` already
+# appended this block, do not paste it a second time.
 .dolt/
 *.db
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
 
-# Local environment files (the template .env.example is tracked)
-.env
-.env.*
-!.env.example
+# --- Editors and IDEs -------------------------------------------------------
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+*.code-workspace
+.history/
+*.sublime-project
+*.sublime-workspace
+.project
+.pydevproject
+.settings/
+*.swp
+*.swo
+*~
+.\#*
+\#*\#
+
+# --- macOS ------------------------------------------------------------------
+.DS_Store
+.AppleDouble
+.LSOverride
+Icon?
+._*
+.DocumentRevisions-V100
+.fseventsd
+.Spotlight-V100
+.TemporaryItems
+.Trashes
+.VolumeIcon.icns
+.com.apple.timemachine.donotpresent
+.AppleDB
+.AppleDesktop
+Network Trash Folder
+Temporary Items
+.apdisk
+
+# --- Windows ----------------------------------------------------------------
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_vista.db
+Desktop.ini
+$RECYCLE.BIN/
+*.lnk
+*.stackdump
+[Dd]esktop.ini
+*.cab
+*.msi
+*.msix
+*.msm
+*.msp
+
+# --- Linux ------------------------------------------------------------------
+.directory
+.fuse_hidden*
+.Trash-*
+.nfs*
