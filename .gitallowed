@@ -1,0 +1,8 @@
+# Allowed false positives for git-secrets (one extended regex per line; blank
+# lines and lines starting with # are ignored). Applies to --scan and --scan-history.
+#
+# Fake test credentials: an sk- style token that contains the word FAKE, such as
+# sk-FAKEFAKEFAKEFAKE1234567890 or sk-FAKE-test-secret-value. Keep the regex
+# anchored on the token, not on a whole line, so a real key never rides in on a
+# line that merely mentions FAKE. Every fake secret in tests must contain FAKE.
+sk-[A-Za-z0-9_-]*FAKE[A-Za-z0-9_-]*

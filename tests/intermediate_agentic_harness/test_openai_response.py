@@ -299,7 +299,7 @@ def test_cancelled_error_raised_by_create_is_not_mapped():
 
 def test_default_client_has_no_sdk_retries_and_configured_timeout():
     model = OpenAIResponsesModel(
-        OpenAIResponsesConfig(request_timeout_seconds=12.5), api_key="sk-test"
+        OpenAIResponsesConfig(request_timeout_seconds=12.5), api_key="sk-FAKE-test"
     )
     client = cast(openai.AsyncOpenAI, model._client)
     assert client.max_retries == 0
