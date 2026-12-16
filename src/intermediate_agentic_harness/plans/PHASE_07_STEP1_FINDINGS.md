@@ -36,3 +36,23 @@ smoke test), after the Step 5 cost checkpoint.
 - The `RateLimitError` quota `code` value (`insufficient_quota` assumed) and
   what a 409 means for Responses (the `ConflictError` row stays open; treat
   as permanent until observed).
+
+## Confirmed live (Step 6, 2026-12-16, `openai` 3.70.0, `gpt-6-luna`)
+
+- The project can use `gpt-6-luna` (L0 smoke test passed; request ID present).
+- Replaying a `function_call` without `id` under `store=False`, with no
+  reasoning items replayed, works: the two-turn cycle completed in L1, L2 and
+  L4. **The D6 fallback is not needed.**
+- The demo `search_notes` schema was accepted with `strict: true`.
+- `model_attempts` in the results file is the sum of attempts over turns, so
+  2 means a two-turn tool cycle with no retry; no live retry occurred.
+- Not triggered live, so still assumed: `insufficient_quota` code, the 409
+  meaning, which sampling parameters reasoning models reject (none are sent).
+- Eval check change: L1 requires the answer to contain the date, but the model
+  writes it in prose ("September 10, 2026"), not as `2026-09-10`. The check
+  now accepts `2026-09-10`, `September 10, 2026` or `10 September 2026`.
+  Everything else in §8.1 is unchanged.
+- Cost: the six cases at `LIVE_EVAL_REPEATS=1` used about 1.1k input and 183
+  output tokens (26 reasoning). `max_output_tokens=16384` and
+  `request_timeout_seconds=60` were left unchanged: the largest answer was
+  61 output tokens and the slowest case took 2.4 s.
