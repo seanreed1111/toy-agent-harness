@@ -33,7 +33,10 @@ async def search_notes(
 def create_demo_tools() -> dict[str, Tool]:
     spec = ToolSpec(
         name="search_notes",
-        description="Find notes containing all significant query words.",
+        description=(
+            "Find notes that contain every query word. Use 1-3 short keywords "
+            "that must all appear in a note, for example: version 2.4."
+        ),
         input_schema={
             "type": "object",
             "properties": {"query": {"type": "string"}},
