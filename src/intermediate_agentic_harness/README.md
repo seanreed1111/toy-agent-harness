@@ -1,18 +1,19 @@
 # Intermediate Agentic Harness
 
-> **Phase:** 06 — Provider contract and evaluation
+> **Phase:** 07 — OpenAI Responses provider
 >
-> **Branch:** `phase-06-provider-evaluation`
+> **Branch:** `phase-07-openai-provider`
 >
-> **Deliverable:** A normalized provider-response contract, operational model
-> metadata, and an offline adapter integration suite with golden evaluations.
+> **Deliverable:** An optional OpenAI Responses adapter, tested offline and
+> with an opt-in live smoke and evaluation suite.
 >
-> **Exit condition:** Provider conformance and failure-boundary tests pass;
-> golden cases assert expected tool choice and grounded answer content.
+> **Exit condition:** Offline tests pass with and without the `openai` extra;
+> live cases L0–L5 pass.
 >
-> **Status:** Complete
+> **Status:** Implemented; live results recorded in
+> [`projected_changes.md`](projected_changes.md). Not merged into `main`.
 
-Phase 06 builds on the prior execution, policy, reliability, observability,
+Phase 07 adds one optional provider adapter on top of the Phase 06 contract. Phase 06 builds on the prior execution, policy, reliability, observability,
 state, and retrieval controls. The original
 implementation remains unchanged in `toy_agentic_harness`.
 
@@ -29,6 +30,63 @@ For step-by-step setup, provider-adapter guidance, evaluation, and
 troubleshooting, see the [runbook](RUNBOOK.md). For the plan to connect a
 real provider and model, see the
 [real LLM testing guide](REAL_LLM_TESTING_GUIDE.md).
+
+## Phase 07 OpenAI Responses adapter
+
+### Why this is better for harness users
+
+You can run the harness against a real model (`gpt-6-luna`) without giving up
+its checks: the model only proposes tool calls, and the harness still
+validates, authorizes and runs them locally. The SDK is optional, so the
+default install and the offline demo are unchanged.
+
+### Setup and usage
+
+```console
+uv sync --extra dev --extra openai
+# Put OPENAI_API_KEY in the environment or a git-ignored .env (never commit it)
+uv run --extra openai python -m intermediate_agentic_harness.openai_demo   # billable
+```
+
+Tested with `openai` 3.70.0 and model ID `gpt-6-luna`. The module
+`openai_model.py` is not imported by the package `__init__`; without the extra,
+importing it raises an `ImportError` that names the extra.
+
+Configuration (all read once, in `settings.py`; variables use the `HARNESS_`
+prefix except the key): `OPENAI_API_KEY`, `openai_model_id`,
+`openai_max_output_tokens` (16384), `openai_request_timeout_seconds` (60),
+`openai_reasoning_effort`, `openai_allows_parallel_tool_calls`,
+`openai_stores_responses` (false). Run limits start from `settings.py`:
+240 s run timeout, 5 steps, 10 tool calls, 3 attempts.
+
+### Behavior to know about
+
+- **Retries (D2):** only the harness `RetryPolicy` retries; the SDK client is
+  built with `max_retries=0`. A request that times out, is cancelled or is
+  retried may still be billed. Keep `request_timeout_seconds x max_attempts`
+  inside the run timeout.
+- **Text plus tool calls (D3):** tool calls win; the text is dropped.
+- **Incomplete output (D4):** any status other than `completed` raises
+  `ProviderResponseError`. No partial answers.
+- **Refusals (D5):** a message that is only a refusal is returned as `content`
+  with `finish_reason="other"`.
+- **Reasoning items (D6):** not replayed. The live run confirmed the two-turn
+  cycle works without them.
+- **Strict mode (D7):** `strict: true` only when the tool schema qualifies.
+- **Retention (D8):** `store=False` on every request.
+- **Usage (D14):** usage that fails the total check becomes `usage=None`.
+- **Limits:** `Retry-After` is ignored; `insufficient_quota` is permanent; no
+  streaming, hosted tools or `previous_response_id`.
+
+### Tests
+
+```console
+uv run --extra dev python -m pytest tests/intermediate_agentic_harness      # offline; no network
+$env:RUN_LIVE_LLM_TESTS = "1"   # PowerShell; billable. LIVE_EVAL_REPEATS=1..5
+uv run --extra dev --extra openai python -m pytest tests/intermediate_agentic_harness/test_openai_live.py -s
+```
+
+Live runs write content-free records to `.live-results/` (git-ignored).
 
 ## Phase 06 provider contract and evaluation
 

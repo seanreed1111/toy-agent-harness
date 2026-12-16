@@ -521,28 +521,38 @@ remain `None`. Optional response fields preserve existing model
 implementations, so this phase introduces no breaking change or compatibility
 shim.
 
-### Phase 07 proposal: live provider integration
+### Phase 07 result: live provider integration
 
-Phase 07 is proposed to close the remaining gap between the provider-neutral
-contract and the offline fake adapter. It will add one optional OpenAI
-Responses API adapter, retain the provider-free default install, test the
-adapter offline with a mocked async client, and provide explicitly opted-in
-live smoke/evaluation tests using a read-only tool.
+Phase 07 added one optional OpenAI Responses adapter
+(`openai_model.py`, `openai_demo.py`) on branch `phase-07-openai-provider`.
+The default install is still provider-free; the adapter is tested offline with
+real SDK types and a fake client, and with an opt-in live suite. Provider
+function calls remain proposals: only registered local tools pass the policy
+checks and execution controls. Plans:
+[v1](plans/PHASE_07_IMPLEMENTATION_PLAN.md),
+[approved v2](plans/PHASE_07_IMPLEMENTATION_PLAN_V2.md),
+[Step 1 and live findings](plans/PHASE_07_STEP1_FINDINGS.md).
 
-The current example model choice is GPT-6 Luna (`gpt-6-luna`); “GPT Luna 6.2”
-is not an exact model name in the current OpenAI catalog, which lists
-GPT-6.2 Sol (`gpt-6.2-sol`) separately. The implementation must re-confirm
-model ID, API access, pricing, and endpoint support at execution time. The
-adapter will preserve the harness's authorization and validation boundary:
-provider function calls are proposals, and only registered local tools pass
-through policy checks and execution controls. Provider-hosted tools are out
-of scope.
+Live result (2026-12-16, `openai` 3.70.0, model ID `gpt-6-luna`, one repeat):
+L0 to L5, 6 of 6 runs passed; about 1.1k input and 183 output tokens in total
+(26 reasoning); 9 requests. L1's date check was widened to accept the date
+written in prose, as recorded in the findings. Not exercised live:
+`insufficient_quota`, the 409 meaning, rate-limit behavior.
 
-The original plan is in
-[`plans/PHASE_07_IMPLEMENTATION_PLAN.md`](plans/PHASE_07_IMPLEMENTATION_PLAN.md);
-the approved revision is
-[`plans/PHASE_07_IMPLEMENTATION_PLAN_V2.md`](plans/PHASE_07_IMPLEMENTATION_PLAN_V2.md). Phase 07
-is planned only; no provider SDK or live API behavior is implemented yet.
+Deferred follow-ups (plan §11), none of them Phase 07 work:
+
+1. Send tool errors, unknown tools and denials back to the model as a repair
+   turn.
+2. Honor `Retry-After` in `RetryPolicy`.
+3. Typed refusal and incomplete outcomes in the `run_agent` result contract.
+4. Reasoning and cached token fields in `ModelUsage` and `HarnessEvent`.
+5. Pass the remaining deadline to `Model.complete`.
+6. Reasoning-item replay through `Message` (the live run showed it is not
+   needed for the demo tool).
+7. A tooling and layout phase (decision D11): ruff, `ty`, tests next to their
+   packages under `src/`. The repo still has many `ruff` and `ty` findings that
+   predate Phase 07.
+8. Smarter `search_notes` matching, or a real retriever.
 
 Phases can overlap when there is a concrete use case, but do not add a provider
 or powerful tool before defining the contracts and policy boundary it must

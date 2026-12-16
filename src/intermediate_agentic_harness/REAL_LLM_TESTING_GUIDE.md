@@ -1,5 +1,18 @@
 # Real LLM Testing Guide
 
+> **Update (Phase 07):** the adapter and tests described below now exist on
+> branch `phase-07-openai-provider`. Implemented commands:
+>
+> ```console
+> uv sync --extra dev --extra openai
+> uv run --extra dev --extra openai python -m pytest tests/intermediate_agentic_harness   # offline
+> # PowerShell, billable: $env:RUN_LIVE_LLM_TESTS = "1"; $env:LIVE_EVAL_REPEATS = "1"
+> uv run --extra dev --extra openai python -m pytest tests/intermediate_agentic_harness/test_openai_live.py -s
+> uv run --extra openai python -m intermediate_agentic_harness.openai_demo
+> ```
+>
+> The steps below are the original plan and are kept for background.
+
 This guide lays out the work needed to call a real model through the Phase 6
 harness. It is an implementation plan, not a provider adapter: this branch
 still has no provider SDK, API credentials, or live-model test.

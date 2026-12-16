@@ -143,12 +143,17 @@ provider exception messages. Treat provider request IDs as operational
 metadata and apply the application's own telemetry access and retention
 policies.
 
+## 6. Run against OpenAI (optional, billable)
+
+See the Phase 07 section of the [README](README.md). Offline tests need no key;
+live tests need `RUN_LIVE_LLM_TESTS=1` and `OPENAI_API_KEY`.
+
 ## Troubleshooting
 
 - **`ModuleNotFoundError`:** Run commands from the repository root and confirm
   `uv sync --extra dev` completed successfully.
 - **Wrong branch:** `git branch --show-current` should report
-  `phase-06-provider-evaluation`.
+  `phase-07-openai-provider`.
 - **Invalid model result:** Ensure `complete` returns a `ModelResponse` with
   either answer content or a non-empty tuple of structured `ToolCall` values.
 - **Invalid finish reason:** Normalize the provider's value to one of the
@@ -161,8 +166,20 @@ policies.
 - **Golden tests pass but a live model behaves poorly:** The offline cases
   validate the harness contract, not model quality. Add application-specific
   evaluations and run them against the real provider/model.
-- **No real model response is available:** This branch intentionally includes
-  no vendor SDK, credentials, or live provider adapter.
+- **No real model response is available:** Install the extra
+  (`uv sync --extra dev --extra openai`) and set `OPENAI_API_KEY`; the adapter
+  is `openai_model.py`. Without the extra it raises an `ImportError` naming it.
+- **401 (`AuthenticationError`):** The key is missing, wrong or revoked. The
+  adapter maps it to a permanent error; fix the key, do not retry.
+- **404 (model not found):** The project can't use `gpt-6-luna`. Stop and
+  confirm access; do not silently switch models.
+- **429 quota (`insufficient_quota`):** Permanent: the budget or credit is
+  spent. Other 429s are transient and retried by the harness.
+- **Timeouts:** Transient and retried, and each attempt may be billed. Check
+  that `request_timeout_seconds x max_attempts` fits the run timeout.
+- **`ProviderResponseError`:** The response was incomplete, failed, empty, or
+  malformed (for example a raised `max_output_tokens` cap). Raise the cap or
+  check the request ID in the events.
 
 For phase deliverables, benefits, technical details, and limitations, see the
 [README](README.md).
