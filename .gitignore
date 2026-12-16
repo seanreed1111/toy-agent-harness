@@ -160,3 +160,6 @@ $RECYCLE.BIN/
 .fuse_hidden*
 .Trash-*
 .nfs*
+
+# Phase 07 live evaluation results (untracked)
+.live-results/

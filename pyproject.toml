@@ -13,6 +13,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+openai = [
+    "openai>=3.70.0",
+]
 dev = [
     "pytest==9.2.0",
     "ruff>=0.17.7",
@@ -31,3 +34,4 @@ packages = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["live: billable real-provider tests; opt-in only"]
