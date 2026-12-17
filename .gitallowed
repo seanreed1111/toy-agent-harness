@@ -6,3 +6,12 @@
 # anchored on the token, not on a whole line, so a real key never rides in on a
 # line that merely mentions FAKE. Every fake secret in tests must contain FAKE.
 sk-[A-Za-z0-9_-]*FAKE[A-Za-z0-9_-]*
+
+# History only: commit a3a49e6 on main added tests/test_git_secrets_allowlist.py
+# with three real-looking example keys written out in full (lines 94-96). The
+# test now builds its examples at run time, but --scan-history still greps that
+# commit, and main's history is not rewritten. This entry allows exactly those
+# three whole lines, only in that file and only in that commit, so the same text
+# anywhere else, or back in the working tree, is still flagged. sk[-] stands for
+# the sk- prefix so that this line does not match the sk- pattern itself.
+^a3a49e636eaa534e2a40d50450ef7c683790714e:tests/test_git_secrets_allowlist\.py:9[4-6]: *"(sk[-]proj-abcdefghijklmnopqrstuvwxyz0123456789|sk[-]abcdefghijklmnopqrstuv1234 # not FAKE-d|key = sk[-]0123456789abcdefghij0123 and FAKE elsewhere)",$
