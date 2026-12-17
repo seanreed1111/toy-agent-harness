@@ -1,9 +1,10 @@
 # Phase 08 Implementation Plan: Asynchronous Tool Approval
 
-> **Status:** Draft for review. Nothing is implemented. Four questions in
-> [section 0](#0-questions-for-sean-before-step-1) need your answer before
-> Step 1 starts; the most important is whether this phase may break
-> `run_agent` ([section 11](#11-breaking-changes)).
+> **Status:** Draft for review. Nothing is implemented. Q1 is decided
+> (2026-12-17): **keep `run_agent`**, rebuilt as a thin wrapper over the shared
+> loop, with no breaking change to it. Q2 to Q4 in
+> [section 0](#0-questions-for-sean-before-step-1) still need your answer
+> before Step 1 starts.
 >
 > **Branch for this plan:** `plan/phase-08-async-approval` (base: `main` at
 > `a3a49e6`). Implementation would go on `phase-08-async-approval`.
@@ -42,12 +43,13 @@
 
 ## 0. Questions for Sean before Step 1
 
-Each question has a recommendation. Nothing below is decided until you answer;
-the plan is written so that either answer fits without redesign.
+Each question has a recommendation. Q1 is decided; Q2 to Q4 are open until
+you answer, and the plan is written so that either answer fits without
+redesign.
 
 | # | Question | Options | Recommendation |
 | --- | --- | --- | --- |
-| Q1 | **Break `run_agent`, or keep its legacy behavior?** (details and consequences in [§11](#11-breaking-changes)) | **Keep:** `run_agent` and `approval_handler` stay exactly as they are; two new functions, `start_agent_run` and `resume_agent_run`, return a typed outcome. **Break:** `run_agent` itself returns `RunCompleted \| RunPaused`, `approval_handler`, `ApprovalHandler` and `ApprovalRequiredError` are removed, and every caller changes | **Keep**, with `run_agent` rebuilt as a thin wrapper over the same loop (Step 5), so the cost of keeping it is one wrapper, not two engines. It matches the Phase 07 rule that core contracts stay stable (Phase 07 D12) and keeps all 44 `run_agent(` call sites in the intermediate harness and the docs valid. You can still remove the legacy path later as its own breaking change. |
+| Q1 | **Break `run_agent`, or keep its legacy behavior?** | **Decided 2026-12-17: keep.** `run_agent` keeps its signature, its `str` return and `approval_handler`; it becomes a thin wrapper over the shared loop (Step 5). Async approval comes through two new functions, `start_agent_run` and `resume_agent_run` | Your answer: "Keep run_agent". The considered breaking alternative and its consequences stay on record in [§11](#11-breaking-changes) |
 | Q2 | **Tighten `ConversationTurn` so every tool call must be followed by its results?** ([§8](#8-sessionstore-turn-shape)) | Add the pairing check to `ConversationTurn`, or only to the new paused-turn snapshot | **Add it to `ConversationTurn` too.** The harness already never writes a broken turn, so the check only rejects malformed data loaded from a custom `SessionStore`, and fails loudly instead of sending a broken history to the model. It is a (small) breaking change, listed as B3. |
 | Q3 | **Order against the session logging plan.** Its Step 4 adds `log_event` calls throughout `harness.py` and `policy.py`; this plan's Step 5 restructures the same loop | Session logging Step 4 first, or Phase 08 first | **Session logging Step 4 first.** It is already approved and touches the same lines with no control-flow change; Phase 08's refactor then carries those call sites along, and the new pause and resume paths log `approval.*` events from day one. Session logging Steps 5 and 6 (provider capture, live check) do not conflict and can go in either order. |
 | Q4 | **Run a live check against `gpt-6-luna`?** | No live calls, or one optional gated case (L6) | **No live calls.** The provider adapter is unchanged and a resumed run sends the provider exactly the message shapes of today's two-turn tool cycle, which Phase 07 L0 to L5 already verified. If you want L6 anyway, it sits behind the same cost gate as Phase 07 ([§12, optional Step 11](#optional-step-11-live-check-l6-only-if-q4--yes)). |
@@ -59,7 +61,7 @@ revision.
 
 | # | Decision | Proposed choice | Reason |
 | --- | --- | --- | --- |
-| A1 | Entry points | `start_agent_run(...)` and `resume_agent_run(...)`, both returning `RunOutcome = RunCompleted \| RunPaused`. `run_agent` per Q1 | A paused run is a normal outcome, not an error, so it is a return value, not an exception. A typed union makes callers handle both cases |
+| A1 | Entry points | `start_agent_run(...)` and `resume_agent_run(...)`, both returning `RunOutcome = RunCompleted \| RunPaused`. `run_agent` is kept unchanged as a wrapper (Q1, decided) | A paused run is a normal outcome, not an error, so it is a return value, not an exception. A typed union makes callers handle both cases |
 | A2 | Where a paused run lives | A new `ApprovalStore`, separate from `SessionStore`. The paused state never touches `SessionStore` | `ConversationTurn` must end with an answer; a half-finished turn has no valid place in a `SessionStore`, and keeping it out preserves the turn-shape invariant by construction |
 | A3 | Batch semantics | If any call in a model response needs approval, the **whole batch** pauses before **any** call in it executes. One approval request covers every call in the batch that needs approval, with one yes or no | Keeps today's rule that every call in a batch is authorized before any executes ([`harness.py::760-772`](../harness.py#L760-L772)); one pause per batch keeps resume simple |
 | A4 | Capability check timing | Capabilities are checked for the whole batch **before** pausing, and again on resume | A person is never asked to approve a call that would be refused anyway; the second check catches capabilities removed while waiting |
@@ -390,8 +392,7 @@ classDiagram
 ```
 
 The four new classes are exported from `__init__.py`. `ApprovalRequiredError`
-keeps its meaning for `run_agent` and `execute_tool` (Q1 decides whether it
-survives).
+keeps its meaning for `run_agent` and `execute_tool` (Q1 decided: kept).
 
 ## 6. Resume rules
 
@@ -568,22 +569,20 @@ variable.
 
 ## 11. Breaking changes
 
-This section is the question to you: **break, or keep legacy behavior?** The
-plan does not decide it. Each item says what changes, who is affected and the
-consequences.
+Q1 is decided: **B1 stays non-breaking** (your answer on 2026-12-17, "Keep
+run_agent"). The B1 row is kept as a record of the alternative you turned
+down. B2 to B4 are additive or small and follow Q2 as noted. Each item says
+what changes, who is affected and the consequences.
 
 | # | Item | If kept (non-breaking) | If broken | Consequences of breaking |
 | --- | --- | --- | --- | --- |
-| B1 | `run_agent` return type and `approval_handler` | `run_agent` returns `str` and still accepts `approval_handler`; it becomes a wrapper over the shared loop. New code uses `start_agent_run` / `resume_agent_run` | `run_agent` returns `RunOutcome`; `approval_handler`, `ApprovalHandler` and `ApprovalRequiredError` are removed from `run_agent`, `policy.py` and `__init__.py`; `run_agent` requires an `approval_store` whenever a tool needs approval | Every caller changes: 44 `run_agent(` call sites (37 in `tests/intermediate_agentic_harness/test_contracts.py`, plus `demo.py`, `openai_demo.py`, `settings.py` docstring, `test_openai_model.py`, `test_openai_live.py`, `test_provider_evaluation.py`); each must unwrap `RunCompleted.answer`. The approval tests at `test_contracts.py::695` and `::778` are rewritten. README, TUTORIAL and ARCHITECTURE examples change. Any external code that imports `ApprovalHandler` stops importing. `execute_tool` then either keeps `approval_handler` alone (inconsistent) or loses approval-required tools (a further break). The Phase 07 live tests must be re-run to confirm the `str` to `RunCompleted` change, which is a billable run |
+| B1 | `run_agent` return type and `approval_handler` (**decided: kept**) | `run_agent` returns `str` and still accepts `approval_handler`; it becomes a wrapper over the shared loop. New code uses `start_agent_run` / `resume_agent_run` | `run_agent` returns `RunOutcome`; `approval_handler`, `ApprovalHandler` and `ApprovalRequiredError` are removed from `run_agent`, `policy.py` and `__init__.py`; `run_agent` requires an `approval_store` whenever a tool needs approval | Every caller changes: 44 `run_agent(` call sites (37 in `tests/intermediate_agentic_harness/test_contracts.py`, plus `demo.py`, `openai_demo.py`, `settings.py` docstring, `test_openai_model.py`, `test_openai_live.py`, `test_provider_evaluation.py`); each must unwrap `RunCompleted.answer`. The approval tests at `test_contracts.py::695` and `::778` are rewritten. README, TUTORIAL and ARCHITECTURE examples change. Any external code that imports `ApprovalHandler` stops importing. `execute_tool` then either keeps `approval_handler` alone (inconsistent) or loses approval-required tools (a further break). The Phase 07 live tests must be re-run to confirm the `str` to `RunCompleted` change, which is a billable run |
 | B2 | `EventType` / `EventOutcome` widen | Additive for anyone who ignores unknown values | (same change either way) | An event handler that matches event types exhaustively, or validates `outcome` against the old set, sees unknown values. Nothing in this repository does; `HarnessEventMirror` is updated in the same step |
 | B3 | `ConversationTurn` pairing rule (Q2) | Only `SuspendedRun.partial_turn` is checked | `ConversationTurn` rejects a turn with an unpaired tool call or a stray result | A custom `SessionStore` that returns such turns now fails at load with `ValueError` instead of producing a malformed model request. The harness itself never writes such a turn, and `InMemorySessionStore` cannot hold one, so no existing test is affected |
 | B4 | Session log `Outcome` and `HarnessEventMirror.outcome` widen | Additive under the log's evolution rules | (same change either way) | A strict external reader of the JSON Schema sees new enum values; `SCHEMA_VERSION` stays 1 |
 
-**Recommendation:** keep B1 non-breaking in Phase 08 (Q1 "keep"), make the B3
-tightening (Q2 "yes"), and accept B2 and B4 as additive. If you choose to break
-B1, Step 9 is replaced by the alternate Step 9b below, and the plan grows by
-roughly one day of mechanical caller updates plus a re-run of the Phase 07
-live cases.
+**Decided:** B1 non-breaking. **Recommendation for the rest:** make the B3
+tightening (Q2 "yes") and accept B2 and B4 as additive.
 
 ## 12. Implementation steps
 
@@ -599,8 +598,8 @@ no new failures against that baseline.
 
 ### Step 0: Decisions and ordering
 
-1. Record your answers to Q1 to Q4 at the top of this file and change its
-   status line.
+1. Record your answers to Q2 to Q4 at the top of this file (Q1 is already
+   recorded) and change its status line.
 2. If Q3 = "session logging first", finish session logging Step 4 and merge it
    before Step 5 here (Steps 1 to 4 here do not touch the loop and can run in
    parallel).
@@ -666,7 +665,7 @@ after regeneration; all existing event tests pass unchanged.
    (`run_agent`) or "pause" (new entry points). No behavior change.
 
 **Exit:** the characterization tests and the whole suite pass unchanged;
-`run_agent`'s signature and return type are untouched (under Q1 "keep").
+`run_agent`'s signature and return type are untouched (Q1, decided).
 
 ### Step 6: Pause (`start_agent_run`)
 
@@ -737,14 +736,6 @@ Also fix the stale status lines listed in ARCHITECTURE §19 item 10.
 **Exit:** every code reference in the changed docs points at a real line;
 the docs say nothing the code does not do.
 
-### Alternate Step 9b: only if Q1 = "break"
-
-Before Step 9: change `run_agent` to return `RunOutcome` and take
-`approval_store`; remove `approval_handler`, `ApprovalHandler` and
-`ApprovalRequiredError`; decide `execute_tool` per B1; update every caller
-listed in B1; then re-run the Phase 07 live cases L0 to L5 behind the
-Phase 07 gate (a billable run, so it needs your yes on cost first).
-
 ### Optional Step 11: live check L6 (only if Q4 = "yes")
 
 **Gate before any billable call** (same as Phase 07): key in `OPENAI_API_KEY`
@@ -763,7 +754,7 @@ next unless noted.
 
 | # | Title | Type | Blocked by |
 | --- | --- | --- | --- |
-| 1 | Phase 08: record Q1-Q4 answers and re-run baseline | task | none |
+| 1 | Phase 08: record Q2-Q4 answers and re-run baseline | task | none |
 | 2 | Phase 08: approval contracts, errors and JSON round-trip | feature | 1 |
 | 3 | Phase 08: ApprovalStore protocol and InMemoryApprovalStore | feature | 2 |
 | 4 | Phase 08: partial-turn and ConversationTurn pairing validation | feature | 1 |
@@ -773,7 +764,6 @@ next unless noted.
 | 8 | Phase 08: resume_agent_run with expiry, principal and drift checks | feature | 7 |
 | 9 | Phase 08: approval TTL setting, exports and offline approval demo | feature | 8 |
 | 10 | Phase 08: docs for async approval | task | 9 |
-| 9b | Phase 08: break run_agent to RunOutcome (only if Q1 = break) | feature | 9; blocks 10 |
 | 11 | Phase 08: live L6 approval case (only if Q4 = yes; cost gate) | task | 9 |
 
 ## 14. Files
@@ -790,7 +780,7 @@ next unless noted.
 | `src/intermediate_agentic_harness/tools.py` | `create_approval_demo_tools()` |
 | `src/intermediate_agentic_harness/approval_demo.py` | new offline demo |
 | `src/intermediate_agentic_harness/__init__.py` | exports |
-| `src/intermediate_agentic_harness/policy.py` | unchanged under Q1 "keep"; trimmed under "break" |
+| `src/intermediate_agentic_harness/policy.py` | unchanged (Q1, decided: keep) |
 | `tests/intermediate_agentic_harness/test_approval_contracts.py` | new |
 | `tests/intermediate_agentic_harness/test_async_approval.py` | new |
 | `tests/intermediate_agentic_harness/test_contracts.py` | characterization tests; pairing cases |
@@ -814,9 +804,8 @@ next unless noted.
    their typed error with the event sequence in [§6](#6-resume-rules).
 7. A `SuspendedRun` survives a JSON round-trip and can be resumed by a fresh
    store instance.
-8. Under Q1 "keep", every pre-existing test passes unchanged and `run_agent`'s
-   signature is identical. Under "break", every caller is migrated and the
-   Phase 07 live cases pass again.
+8. Every pre-existing test passes unchanged and `run_agent`'s signature and
+   `str` return are identical (Q1, decided: keep).
 9. `uv run --extra dev --extra openai pytest -q`, `ruff check` and `ty check`
    are clean apart from the pre-existing failure in §18 (or that failure is
    fixed separately first).
@@ -843,7 +832,9 @@ next unless noted.
 - A durable store (SQLite) and a lease on `claim` for crash recovery.
 - Async approval for `execute_tool`.
 - A wall-clock cap across all segments of one logical run.
-- Removing the legacy `approval_handler` path, if Q1 = "keep" now.
+- Removing the legacy `approval_handler` path from `run_agent`. Kept in
+  Phase 08 by your decision; removing it later is its own breaking change and
+  would come back to you with its consequences (B1 in §11).
 
 ## 18. Repository notes found while planning
 
