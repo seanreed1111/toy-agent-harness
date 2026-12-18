@@ -1,10 +1,11 @@
 # Phase 08 Implementation Plan: Asynchronous Tool Approval
 
-> **Status:** Draft for review. Nothing is implemented. Q1 is decided
-> (2026-12-17): **keep `run_agent`**, rebuilt as a thin wrapper over the shared
-> loop, with no breaking change to it. Q2 to Q4 in
-> [section 0](#0-questions-for-sean-before-step-1) still need your answer
-> before Step 1 starts.
+> **Status:** Draft for review. Nothing is implemented. All four questions in
+> [section 0](#0-questions-for-sean-before-step-1) are decided: **keep
+> `run_agent`** as a thin wrapper (2026-12-17), and on 2026-12-18 the
+> recommended picks for the rest: add the `ConversationTurn` pairing check,
+> finish session logging Step 4 before this phase's loop refactor, and make
+> no live provider calls.
 >
 > **Branch for this plan:** `plan/phase-08-async-approval` (base: `main` at
 > `a3a49e6`). Implementation would go on `phase-08-async-approval`.
@@ -43,16 +44,16 @@
 
 ## 0. Questions for Sean before Step 1
 
-Each question has a recommendation. Q1 is decided; Q2 to Q4 are open until
-you answer, and the plan is written so that either answer fits without
-redesign.
+All four are decided. Q1 was answered on 2026-12-17 ("Keep run_agent"); Q2 to
+Q4 on 2026-12-18 ("Use your picks"), which takes the recommendation in each
+row. The options column is kept as a record of what was weighed.
 
 | # | Question | Options | Recommendation |
 | --- | --- | --- | --- |
 | Q1 | **Break `run_agent`, or keep its legacy behavior?** | **Decided 2026-12-17: keep.** `run_agent` keeps its signature, its `str` return and `approval_handler`; it becomes a thin wrapper over the shared loop (Step 5). Async approval comes through two new functions, `start_agent_run` and `resume_agent_run` | Your answer: "Keep run_agent". The considered breaking alternative and its consequences stay on record in [§11](#11-breaking-changes) |
-| Q2 | **Tighten `ConversationTurn` so every tool call must be followed by its results?** ([§8](#8-sessionstore-turn-shape)) | Add the pairing check to `ConversationTurn`, or only to the new paused-turn snapshot | **Add it to `ConversationTurn` too.** The harness already never writes a broken turn, so the check only rejects malformed data loaded from a custom `SessionStore`, and fails loudly instead of sending a broken history to the model. It is a (small) breaking change, listed as B3. |
-| Q3 | **Order against the session logging plan.** Its Step 4 adds `log_event` calls throughout `harness.py` and `policy.py`; this plan's Step 5 restructures the same loop | Session logging Step 4 first, or Phase 08 first | **Session logging Step 4 first.** It is already approved and touches the same lines with no control-flow change; Phase 08's refactor then carries those call sites along, and the new pause and resume paths log `approval.*` events from day one. Session logging Steps 5 and 6 (provider capture, live check) do not conflict and can go in either order. |
-| Q4 | **Run a live check against `gpt-6-luna`?** | No live calls, or one optional gated case (L6) | **No live calls.** The provider adapter is unchanged and a resumed run sends the provider exactly the message shapes of today's two-turn tool cycle, which Phase 07 L0 to L5 already verified. If you want L6 anyway, it sits behind the same cost gate as Phase 07 ([§12, optional Step 11](#optional-step-11-live-check-l6-only-if-q4--yes)). |
+| Q2 | **Tighten `ConversationTurn` so every tool call must be followed by its results?** ([§8](#8-sessionstore-turn-shape)) | Add the pairing check to `ConversationTurn`, or only to the new paused-turn snapshot | **Decided 2026-12-18: add it to `ConversationTurn` too.** The harness already never writes a broken turn, so the check only rejects malformed data loaded from a custom `SessionStore`, and fails loudly instead of sending a broken history to the model. It is a (small) breaking change, listed as B3. |
+| Q3 | **Order against the session logging plan.** Its Step 4 adds `log_event` calls throughout `harness.py` and `policy.py`; this plan's Step 5 restructures the same loop | Session logging Step 4 first, or Phase 08 first | **Decided 2026-12-18: session logging Step 4 first.** It is already approved and touches the same lines with no control-flow change; Phase 08's refactor then carries those call sites along, and the new pause and resume paths log `approval.*` events from day one. Session logging Steps 5 and 6 (provider capture, live check) do not conflict and can go in either order. |
+| Q4 | **Run a live check against `gpt-6-luna`?** | No live calls, or one optional gated case (L6) | **Decided 2026-12-18: no live calls.** The provider adapter is unchanged and a resumed run sends the provider exactly the message shapes of today's two-turn tool cycle, which Phase 07 L0 to L5 already verified. If live coverage is wanted later, it would be its own task behind the Phase 07 cost gate. |
 
 ## 1. Proposed decisions
 
@@ -86,8 +87,8 @@ revision.
   round-trip so an external store can persist a paused run.
 - `start_agent_run` and `resume_agent_run` in `harness.py`, built on a shared
   private loop that `run_agent` also uses.
-- Turn-shape validation for the paused snapshot (and, per Q2, for
-  `ConversationTurn`).
+- Turn-shape validation for the paused snapshot and for `ConversationTurn`
+  (Q2, decided).
 - New lifecycle events (`approval.requested`, `approval.decided`,
   `run.paused`, `run.resumed`) and the `pending` outcome, mirrored into the
   session log schema.
@@ -468,7 +469,7 @@ Phase 08 keeps it by construction:
    same order; no `ToolResultMessage` appears anywhere else. `SuspendedRun`
    runs this in `__post_init__`, so `from_dict` rejects a corrupted record.
 
-**Per Q2**, `ConversationTurn.__post_init__`
+**Q2, decided:** `ConversationTurn.__post_init__`
 ([`state.py::21`](../state.py#L21)) gets the same pairing rule, so a custom
 store that loads a broken turn fails at `validate_conversation_turns` instead
 of sending an unpaired history to the model.
@@ -551,9 +552,9 @@ before the refactor.
   `SCHEMA_VERSION` stays 1; the change is noted in the schema changelog.
 - A resumed segment opens a new log file with the same `run_id` and a later
   timestamp, which the existing naming rule already allows.
-- If Q3 is answered "session logging first", Phase 08 also adds
-  `start_agent_run_recorded` and `resume_agent_run_recorded` next to
-  `run_agent_recorded`. Otherwise that becomes a session-logging follow-up.
+- Because session logging Step 4 lands first (Q3, decided), Phase 08 also
+  adds `start_agent_run_recorded` and `resume_agent_run_recorded` next to
+  `run_agent_recorded` (Step 8).
 
 ## 10. Configuration
 
@@ -571,18 +572,18 @@ variable.
 
 Q1 is decided: **B1 stays non-breaking** (your answer on 2026-12-17, "Keep
 run_agent"). The B1 row is kept as a record of the alternative you turned
-down. B2 to B4 are additive or small and follow Q2 as noted. Each item says
+down. B3 is accepted (Q2, decided 2026-12-18); B2 and B4 are additive. Each item says
 what changes, who is affected and the consequences.
 
 | # | Item | If kept (non-breaking) | If broken | Consequences of breaking |
 | --- | --- | --- | --- | --- |
 | B1 | `run_agent` return type and `approval_handler` (**decided: kept**) | `run_agent` returns `str` and still accepts `approval_handler`; it becomes a wrapper over the shared loop. New code uses `start_agent_run` / `resume_agent_run` | `run_agent` returns `RunOutcome`; `approval_handler`, `ApprovalHandler` and `ApprovalRequiredError` are removed from `run_agent`, `policy.py` and `__init__.py`; `run_agent` requires an `approval_store` whenever a tool needs approval | Every caller changes: 44 `run_agent(` call sites (37 in `tests/intermediate_agentic_harness/test_contracts.py`, plus `demo.py`, `openai_demo.py`, `settings.py` docstring, `test_openai_model.py`, `test_openai_live.py`, `test_provider_evaluation.py`); each must unwrap `RunCompleted.answer`. The approval tests at `test_contracts.py::695` and `::778` are rewritten. README, TUTORIAL and ARCHITECTURE examples change. Any external code that imports `ApprovalHandler` stops importing. `execute_tool` then either keeps `approval_handler` alone (inconsistent) or loses approval-required tools (a further break). The Phase 07 live tests must be re-run to confirm the `str` to `RunCompleted` change, which is a billable run |
 | B2 | `EventType` / `EventOutcome` widen | Additive for anyone who ignores unknown values | (same change either way) | An event handler that matches event types exhaustively, or validates `outcome` against the old set, sees unknown values. Nothing in this repository does; `HarnessEventMirror` is updated in the same step |
-| B3 | `ConversationTurn` pairing rule (Q2) | Only `SuspendedRun.partial_turn` is checked | `ConversationTurn` rejects a turn with an unpaired tool call or a stray result | A custom `SessionStore` that returns such turns now fails at load with `ValueError` instead of producing a malformed model request. The harness itself never writes such a turn, and `InMemorySessionStore` cannot hold one, so no existing test is affected |
+| B3 | `ConversationTurn` pairing rule (**decided: make it**) | Only `SuspendedRun.partial_turn` is checked | `ConversationTurn` rejects a turn with an unpaired tool call or a stray result | A custom `SessionStore` that returns such turns now fails at load with `ValueError` instead of producing a malformed model request. The harness itself never writes such a turn, and `InMemorySessionStore` cannot hold one, so no existing test is affected |
 | B4 | Session log `Outcome` and `HarnessEventMirror.outcome` widen | Additive under the log's evolution rules | (same change either way) | A strict external reader of the JSON Schema sees new enum values; `SCHEMA_VERSION` stays 1 |
 
-**Decided:** B1 non-breaking. **Recommendation for the rest:** make the B3
-tightening (Q2 "yes") and accept B2 and B4 as additive.
+**Decided:** B1 non-breaking; B3 tightening made (Q2); B2 and B4 accepted as
+additive.
 
 ## 12. Implementation steps
 
@@ -598,15 +599,15 @@ no new failures against that baseline.
 
 ### Step 0: Decisions and ordering
 
-1. Record your answers to Q2 to Q4 at the top of this file (Q1 is already
-   recorded) and change its status line.
-2. If Q3 = "session logging first", finish session logging Step 4 and merge it
-   before Step 5 here (Steps 1 to 4 here do not touch the loop and can run in
-   parallel).
+1. Q1 to Q4 are recorded in section 0; nothing left to decide.
+2. Finish session logging Step 4 and merge it to `main` before Step 5 here
+   (Q3, decided). Steps 1 to 4 here do not touch the loop and can run in
+   parallel with it.
 3. Create the `phase-08-async-approval` branch from `main` and the beads
    issues in [§13](#13-proposed-beads-issues).
 
-**Exit:** answers recorded; baseline re-run and matching.
+**Exit:** session logging Step 4 merged (before Step 5); baseline re-run on
+the new `main` and recorded here.
 
 ### Step 1: Contracts and errors (`approval.py`, `execution.py`)
 
@@ -635,8 +636,8 @@ two `claim`s run with `asyncio.gather` return exactly one record;
 
 ### Step 3: Turn-shape validation (`state.py`)
 
-Add `validate_partial_turn`. Per Q2, add the pairing rule to
-`ConversationTurn`.
+Add `validate_partial_turn`, and add the same pairing rule to
+`ConversationTurn` (Q2, decided).
 
 **Exit (tests):** table-driven cases for each rule in [§8](#8-sessionstore-turn-shape):
 paired, unpaired call, extra result, wrong `call_id`, wrong order, a stray
@@ -719,6 +720,10 @@ scripted fakes):**
    and the Phase 07 live cases are unchanged.
 4. Add `approval_demo.py`: start a run, print the approval request, read
    `y`/`n` from stdin, resume, print the outcome. Offline, scripted model.
+5. Add `start_agent_run_recorded` and `resume_agent_run_recorded` beside
+   `run_agent_recorded` ([§9.3](#93-session-log-structlog-channel)), with a
+   test that a pause and a resume each produce one log file with the same
+   `run_id`, the first ending in `session.finished(outcome="paused")`.
 
 **Exit:** `uv run python -m intermediate_agentic_harness.approval_demo`
 works offline for both answers; the existing demo is unchanged.
@@ -736,15 +741,6 @@ Also fix the stale status lines listed in ARCHITECTURE §19 item 10.
 **Exit:** every code reference in the changed docs points at a real line;
 the docs say nothing the code does not do.
 
-### Optional Step 11: live check L6 (only if Q4 = "yes")
-
-**Gate before any billable call** (same as Phase 07): key in `OPENAI_API_KEY`
-from a secret store or the git-ignored `.env`; project budget confirmed;
-`gpt-6-luna` reachable. Then add L6 to `openai_evaluations.json`: the model is
-asked to save a note, the run pauses, the test resumes with a yes, and the
-answer must mention the saved note. One repeat. Results go to
-`.live-results/` as in Phase 07.
-
 ## 13. Proposed beads issues
 
 Not created yet: `bd` is not installed in the workspace where this plan was
@@ -754,17 +750,16 @@ next unless noted.
 
 | # | Title | Type | Blocked by |
 | --- | --- | --- | --- |
-| 1 | Phase 08: record Q2-Q4 answers and re-run baseline | task | none |
+| 1 | Phase 08: re-run baseline after session logging Step 4 | task | session logging Step 4 |
 | 2 | Phase 08: approval contracts, errors and JSON round-trip | feature | 1 |
 | 3 | Phase 08: ApprovalStore protocol and InMemoryApprovalStore | feature | 2 |
 | 4 | Phase 08: partial-turn and ConversationTurn pairing validation | feature | 1 |
 | 5 | Phase 08: approval and pause lifecycle events + session log schema | feature | 1 |
-| 6 | Phase 08: characterize run_agent and extract shared loop | task | 1 (and session logging Step 4 if Q3 = first) |
+| 6 | Phase 08: characterize run_agent and extract shared loop | task | 1 |
 | 7 | Phase 08: start_agent_run pauses on approval | feature | 3, 4, 5, 6 |
 | 8 | Phase 08: resume_agent_run with expiry, principal and drift checks | feature | 7 |
 | 9 | Phase 08: approval TTL setting, exports and offline approval demo | feature | 8 |
 | 10 | Phase 08: docs for async approval | task | 9 |
-| 11 | Phase 08: live L6 approval case (only if Q4 = yes; cost gate) | task | 9 |
 
 ## 14. Files
 
@@ -772,7 +767,7 @@ next unless noted.
 | --- | --- |
 | `src/intermediate_agentic_harness/approval.py` | new: types, store, errors |
 | `src/intermediate_agentic_harness/harness.py` | shared loop, `start_agent_run`, `resume_agent_run`, outcome types |
-| `src/intermediate_agentic_harness/state.py` | `validate_partial_turn`; `ConversationTurn` pairing (Q2) |
+| `src/intermediate_agentic_harness/state.py` | `validate_partial_turn`; `ConversationTurn` pairing (Q2, decided) |
 | `src/intermediate_agentic_harness/execution.py` | `ExecutionLimits.to_dict` / `from_dict` |
 | `src/intermediate_agentic_harness/observability.py` | event types and outcome |
 | `src/intermediate_agentic_harness/session_log_schema.py`, `session_log.schema.json` | widened literals, optional fields, regenerated schema |
@@ -819,7 +814,7 @@ next unless noted.
 | The loop refactor changes behavior silently | Characterization tests land before the refactor (Step 5) and must pass unchanged |
 | `SuspendedRun` holds user content and tool arguments in clear text | In-memory only in Phase 08, deep-copied, pruned at `expires_at`; the README states it, as it does for `SessionStore` |
 | An external store implements `claim` without atomicity | The protocol docstring states the compare-and-remove requirement; the in-memory store has a concurrency test that a custom store can copy |
-| Merge conflicts with session logging Step 4 | Q3 ordering; Steps 1 to 4 here avoid `harness.py` entirely |
+| Merge conflicts with session logging Step 4 | It lands first (Q3, decided); Steps 1 to 4 here avoid `harness.py` entirely |
 | The model's behavior after a long pause | Not a harness concern: the resumed request is the same message history; provider state is not used (`store=False`, Phase 07 D8) |
 
 ## 17. Deferred follow-ups
@@ -843,8 +838,9 @@ These were noticed, not changed:
 1. **One test fails on `main` today.**
    `tests/test_git_secrets_allowlist.py::test_every_prohibited_match_in_tracked_files_is_an_allowed_fake`
    flags three credential-like strings on lines 94 to 96 of the test file
-   itself. It comes from the latest commit, `a3a49e6`. Worth a small fix
-   before Phase 08 starts so "suite green" means green.
+   itself. It comes from the latest commit, `a3a49e6`. A fix is open as PR #1
+   (based on this plan branch, unmerged); merging it before Phase 08 starts
+   makes "suite green" mean green.
 2. **The test suite needs the `openai` extra to collect.**
    `test_session_facts.py` imports `httpx2`, which arrives with the `openai`
    extra, so `uv run --extra dev pytest` stops with a collection error. The
