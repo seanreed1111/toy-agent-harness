@@ -1,21 +1,23 @@
-**Last updated:** 2026-12-15T15:13:03-05:00
+**Last updated:** 2026-12-19
 
 # Toy Agentic Harness
 
 A small, installable Python project that demonstrates the mechanics around an
 agent: typed model/tool contracts, a bounded control loop, tool validation,
 and runnable Python and command-line examples. It uses a deterministic demo
-model, not an LLM or a network API, so the project runs without credentials or
-runtime dependencies.
+model, not an LLM or a network API, so it runs without credentials. The toy
+package uses only the Python standard library; the shared project environment
+also installs `pydantic-settings` and `structlog` for the intermediate harness.
 
 New users can follow the [runbook](RUNBOOK.md) for setup, commands, and
-extension guidance. For a frank assessment of the toy's limitations and a
-prioritized improvement plan, see the
+extension guidance. For a frank assessment of the toy's limitations and the
+phased plan that addressed them, see the
 [intermediate harness roadmap](../intermediate_agentic_harness/projected_changes.md).
 
 The implementation requires Python 3.12 or later. The runnable toy harness is
-in this directory; `../intermediate_agentic_harness/` contains the Phase 00
-contract implementation and the improvement roadmap. Runnable tests live in
+in this directory; [`../intermediate_agentic_harness/`](../intermediate_agentic_harness/README.md)
+contains the phased intermediate harness (phases 00 to 07, including an
+optional OpenAI adapter) and its roadmap. Runnable tests live in
 `../../tests/toy_agentic_harness/`.
 
 ## Quick start: run the demo
@@ -43,15 +45,17 @@ below to supply a question without editing the script.
 
 ## Project layout
 
+Only the toy package is expanded below; the intermediate package is described
+in [its own README](../intermediate_agentic_harness/README.md).
+
 ```text
-agentic-harness/
+toy-agent-harness/
 ├── pyproject.toml
 ├── uv.lock
 ├── README.md                         # repository index
+├── .env.example                      # settings template (intermediate harness)
 ├── src/
-│   ├── intermediate_agentic_harness/
-│   │   ├── __init__.py
-│   │   └── projected_changes.md
+│   ├── intermediate_agentic_harness/ # phased harness, docs and plans
 │   └── toy_agentic_harness/
 │       ├── __init__.py
 │       ├── README.md
@@ -63,16 +67,18 @@ agentic-harness/
 │       ├── models.py
 │       └── tools.py
 └── tests/
+    ├── test_gitleaks_config.py
+    ├── intermediate_agentic_harness/
     └── toy_agentic_harness/
         └── test_harness.py
 ```
 
 `pyproject.toml` declares the package metadata, Python floor, exact Hatchling
-build requirement (`1.33.0`), optional pytest development dependency
-(`9.2.0`), `toy-agent` console script, and `src/` package build configuration
-(`../../pyproject.toml::L1-L27`). These direct pins are the latest stable package
-releases on PyPI as of 2026-12-15; `uv.lock` locks the full dependency
-resolution. `uv` creates and synchronizes the project environment using the
+build requirement (`1.33.0`), the intermediate harness's runtime dependencies
+(`pydantic-settings`, `structlog`), the optional `openai` extra, the `dev` extra
+(pytest `9.2.0`, ruff, ty), the `toy-agent` console script, and the build and
+pytest configuration (`../../pyproject.toml::L1-L38`). `uv.lock` locks the
+full dependency resolution. `uv` creates and synchronizes the project environment using the
 Python 3.12+ requirement from `pyproject.toml`. `__init__.py` re-exports the
 small public API (`__init__.py::L1-L15`).
 
@@ -100,7 +106,7 @@ Expected output:
 According to the notes: Version 2.4 is planned for 2026-09-10.
 ```
 
-The console entry point is declared in `../../pyproject.toml::L16-L17`;
+The console entry point is declared in `../../pyproject.toml::L26-L27`;
 `cli.py` parses a required question and optional `--max-steps` value, then
 builds the demo model and tool registry (`cli.py::L8-L31`).
 
@@ -252,8 +258,10 @@ exceptions are not caught by the harness; they propagate to the caller.
 
 ## Tests
 
-`uv run --extra dev python -m pytest` runs eight focused tests in
-`../../tests/toy_agentic_harness/test_harness.py::L11-L83`. They cover the
+`uv run --extra dev python -m pytest tests/toy_agentic_harness` runs the toy's
+eight focused tests in
+`../../tests/toy_agentic_harness/test_harness.py::L11-L83` (without the path,
+pytest also runs the intermediate harness tests). They cover the
 demo request/tool/result round-trip, unknown tools, extra and non-string
 arguments, invalid and exhausted step limits, ambiguous model responses, and
 the demo tool schema and lookup result.
@@ -268,7 +276,8 @@ This is a teaching harness, not a production agent:
 - Tool validation checks names and basic argument shape, not authorization or
   domain-specific constraints.
 - There are no retries, timeouts, logging, persistent memory, or human
-  approval workflow.
+  approval workflow. The intermediate harness adds retries, timeouts,
+  approval checks, observability events, and in-memory session state.
 - The harness is bounded by model-response count, but an individual model or
   tool call has no timeout.
 
