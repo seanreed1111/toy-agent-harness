@@ -105,19 +105,19 @@ def test_environment_overrides_flow_into_core_objects(
 def test_api_key_uses_standard_name_and_is_never_shown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-FAKE-test-secret-value")
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-FAKEFAKEFAKE-test-secret-value")
     settings = Settings()
     assert settings.openai_api_key is not None
-    assert settings.openai_api_key.get_secret_value() == "sk-FAKE-test-secret-value"
-    assert "sk-FAKE-test-secret-value" not in repr(settings)
-    assert "sk-FAKE-test-secret-value" not in str(settings)
-    assert "sk-FAKE-test-secret-value" not in settings.model_dump_json()
+    assert settings.openai_api_key.get_secret_value() == "sk-FAKEFAKEFAKE-test-secret-value"
+    assert "sk-FAKEFAKEFAKE-test-secret-value" not in repr(settings)
+    assert "sk-FAKEFAKEFAKE-test-secret-value" not in str(settings)
+    assert "sk-FAKEFAKEFAKE-test-secret-value" not in settings.model_dump_json()
 
 
 def test_prefixed_api_key_name_is_not_accepted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("HARNESS_OPENAI_API_KEY", "sk-FAKE-wrong-name")
+    monkeypatch.setenv("HARNESS_OPENAI_API_KEY", "sk-FAKEFAKEFAKE-wrong-name")
     assert Settings().openai_api_key is None
 
 
@@ -257,12 +257,12 @@ def test_only_settings_module_reads_the_environment() -> None:
 
 def test_dotenv_file_overrides_defaults(tmp_path: Path) -> None:
     (tmp_path / ".env").write_text(
-        "HARNESS_MAX_STEPS=8\nOPENAI_API_KEY=sk-FAKE-from-file\n", encoding="utf-8"
+        "HARNESS_MAX_STEPS=8\nOPENAI_API_KEY=sk-FAKEFAKEFAKE-from-file\n", encoding="utf-8"
     )
     settings = Settings()
     assert settings.max_steps == 8
     assert settings.openai_api_key is not None
-    assert settings.openai_api_key.get_secret_value() == "sk-FAKE-from-file"
+    assert settings.openai_api_key.get_secret_value() == "sk-FAKEFAKEFAKE-from-file"
     assert settings.timeout_seconds == 240.0  # untouched keys keep defaults
 
 

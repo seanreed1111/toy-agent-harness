@@ -1,0 +1,19 @@
+# Findings that gitleaks reports in old commits, frozen because main's history
+# is not rewritten. Each line is one finding's fingerprint:
+# <commit>:<path>:<rule id>:<line>. A fingerprint names one line in one commit,
+# so the same text added again in any later commit is still reported.
+#
+# All ten come from commit a3a49e6 (before the FAKEFAKEFAKE convention): fake
+# sk-FAKE-* test keys, a .gitallowed comment example, and the old git-secrets
+# guard test's example keys, which were made up for that test. None of them is a
+# real credential. Do not add a fingerprint here without a comment saying why.
+a3a49e636eaa534e2a40d50450ef7c683790714e:.gitallowed:sk-prefixed-secret-key:5
+a3a49e636eaa534e2a40d50450ef7c683790714e:tests/intermediate_agentic_harness/test_settings.py:sk-prefixed-secret-key:108
+a3a49e636eaa534e2a40d50450ef7c683790714e:tests/intermediate_agentic_harness/test_settings.py:sk-prefixed-secret-key:111
+a3a49e636eaa534e2a40d50450ef7c683790714e:tests/intermediate_agentic_harness/test_settings.py:sk-prefixed-secret-key:112
+a3a49e636eaa534e2a40d50450ef7c683790714e:tests/intermediate_agentic_harness/test_settings.py:sk-prefixed-secret-key:113
+a3a49e636eaa534e2a40d50450ef7c683790714e:tests/intermediate_agentic_harness/test_settings.py:sk-prefixed-secret-key:114
+a3a49e636eaa534e2a40d50450ef7c683790714e:tests/test_git_secrets_allowlist.py:sk-prefixed-secret-key:82
+a3a49e636eaa534e2a40d50450ef7c683790714e:tests/test_git_secrets_allowlist.py:sk-prefixed-secret-key:83
+a3a49e636eaa534e2a40d50450ef7c683790714e:tests/test_git_secrets_allowlist.py:sk-prefixed-secret-key:95
+a3a49e636eaa534e2a40d50450ef7c683790714e:tests/test_git_secrets_allowlist.py:sk-prefixed-secret-key:96

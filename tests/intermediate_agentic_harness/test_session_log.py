@@ -178,11 +178,11 @@ def test_the_ambient_session_ends_with_the_block(tmp_path: Path) -> None:
 
 
 def test_secrets_are_scrubbed_at_every_nesting_level(tmp_path: Path) -> None:
-    hidden_value = "FAKE-hidden-value-1234"
+    hidden_value = "FAKEFAKEFAKE-hidden-value-1234"
     event = started(
         settings={
-            "openai_api_key": "FAKE-plain",
-            "nested": [{"Authorization": "Bearer FAKE-bearer"}],
+            "openai_api_key": "FAKEFAKEFAKE-plain",
+            "nested": [{"Authorization": "Bearer FAKEFAKEFAKE-bearer"}],
         },
         user_request=f"use {hidden_value} and {KEY}",
         environment={"deep": {"list": [f"x{hidden_value}y"]}},
@@ -192,7 +192,7 @@ def test_secrets_are_scrubbed_at_every_nesting_level(tmp_path: Path) -> None:
     text = only_file(tmp_path).read_text(encoding="utf-8")
     assert hidden_value not in text
     assert KEY not in text
-    assert "Bearer FAKE-bearer" not in text
+    assert "Bearer FAKEFAKEFAKE-bearer" not in text
     assert '"openai_api_key": "[REDACTED]"' in text
     assert "use [REDACTED] and [REDACTED]" in text
 
@@ -359,17 +359,17 @@ def test_settings_build_the_right_recorder(
 @pytest.mark.parametrize(
     "value",
     [
-        {"headers": [["Authorization", "Bearer FAKE-abc123tok"]]},
-        {"headers": [("x-api-key", "FAKE-abc123tok")]},
-        {"password": "FAKE-abc123tok"},
-        {"auth": {"access_token": "FAKE-abc123tok", "client_secret": "FAKE-abc123tok"}},
-        {"cookies": [["Set-Cookie", "FAKE-abc123tok"]]},
+        {"headers": [["Authorization", "Bearer FAKEFAKEFAKE-abc123tok"]]},
+        {"headers": [("x-api-key", "FAKEFAKEFAKE-abc123tok")]},
+        {"password": "FAKEFAKEFAKE-abc123tok"},
+        {"auth": {"access_token": "FAKEFAKEFAKE-abc123tok", "client_secret": "FAKEFAKEFAKE-abc123tok"}},
+        {"cookies": [["Set-Cookie", "FAKEFAKEFAKE-abc123tok"]]},
     ],
 )
 def test_redactor_handles_pairs_and_common_secret_key_names(
     value: dict[str, object],
 ) -> None:
-    assert "FAKE-abc123tok" not in json.dumps(Redactor().scrub(value))
+    assert "FAKEFAKEFAKE-abc123tok" not in json.dumps(Redactor().scrub(value))
 
 
 def test_redactor_leaves_ordinary_pairs_alone() -> None:
@@ -473,17 +473,17 @@ def test_the_retention_setting_has_an_upper_bound() -> None:
 @pytest.mark.parametrize(
     "value",
     [
-        {"x-auth-token": "FAKE-abc123tok"},
-        {"api_token": "FAKE-abc123tok"},
-        {"openai-api-key": "FAKE-abc123tok"},
-        {"name": "OPENAI_API_KEY", "value": "FAKE-abc123tok"},
-        {"env": [{"name": "DB_PASSWORD", "value": "FAKE-abc123tok"}]},
+        {"x-auth-token": "FAKEFAKEFAKE-abc123tok"},
+        {"api_token": "FAKEFAKEFAKE-abc123tok"},
+        {"openai-api-key": "FAKEFAKEFAKE-abc123tok"},
+        {"name": "OPENAI_API_KEY", "value": "FAKEFAKEFAKE-abc123tok"},
+        {"env": [{"name": "DB_PASSWORD", "value": "FAKEFAKEFAKE-abc123tok"}]},
     ],
 )
 def test_redactor_matches_name_suffixes_and_name_value_records(
     value: dict[str, object],
 ) -> None:
-    assert "FAKE-abc123tok" not in json.dumps(Redactor().scrub(value))
+    assert "FAKEFAKEFAKE-abc123tok" not in json.dumps(Redactor().scrub(value))
 
 
 def test_redactor_keeps_token_counts_readable() -> None:
@@ -510,20 +510,20 @@ def test_a_thread_pool_does_not_see_the_session_unless_context_is_copied(
 @pytest.mark.parametrize(
     "value",
     [
-        {"apikey": "FAKE-abc123tok"},
-        {"private_key": "FAKE-abc123tok"},
-        {"aws_secret_access_key": "FAKE-abc123tok"},
-        {"client_secret_key": "FAKE-abc123tok"},
-        {"credentials": "FAKE-abc123tok"},
-        {"db_credentials": "FAKE-abc123tok"},
-        {"header": "X-Auth-Token", "value": "FAKE-abc123tok"},
-        {"key": "api_token", "val": "FAKE-abc123tok"},
+        {"apikey": "FAKEFAKEFAKE-abc123tok"},
+        {"private_key": "FAKEFAKEFAKE-abc123tok"},
+        {"aws_secret_access_key": "FAKEFAKEFAKE-abc123tok"},
+        {"client_secret_key": "FAKEFAKEFAKE-abc123tok"},
+        {"credentials": "FAKEFAKEFAKE-abc123tok"},
+        {"db_credentials": "FAKEFAKEFAKE-abc123tok"},
+        {"header": "X-Auth-Token", "value": "FAKEFAKEFAKE-abc123tok"},
+        {"key": "api_token", "val": "FAKEFAKEFAKE-abc123tok"},
     ],
 )
 def test_redactor_covers_more_key_spellings_and_record_aliases(
     value: dict[str, object],
 ) -> None:
-    assert "FAKE-abc123tok" not in json.dumps(Redactor().scrub(value))
+    assert "FAKEFAKEFAKE-abc123tok" not in json.dumps(Redactor().scrub(value))
 
 
 def test_redactor_keeps_useful_keys_readable() -> None:
