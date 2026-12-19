@@ -1,0 +1,9 @@
+# Local git hooks. Install them once per clone:
+#   uvx pre-commit install
+# The gitleaks hook scans staged changes with .gitleaks.toml and blocks a commit
+# that adds a secret. CI runs the same gitleaks release over full history.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # frozen: v8.30.1
+    hooks:
+      - id: gitleaks
