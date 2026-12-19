@@ -1,21 +1,22 @@
 # Intermediate Agentic Harness
 
-> **Phase:** 07 — OpenAI Responses provider
+> **Status:** Phases 00 to 07 are implemented and merged into `main`. The
+> latest, Phase 07, adds an optional OpenAI Responses adapter, tested offline
+> and with an opt-in live smoke and evaluation suite; live results are recorded
+> in [`projected_changes.md`](projected_changes.md).
 >
-> **Branch:** `phase-07-openai-provider`
->
-> **Deliverable:** An optional OpenAI Responses adapter, tested offline and
-> with an opt-in live smoke and evaluation suite.
->
-> **Exit condition:** Offline tests pass with and without the `openai` extra;
-> live cases L0–L5 pass.
->
-> **Status:** Implemented; live results recorded in
-> [`projected_changes.md`](projected_changes.md). Not merged into `main`.
+> **In progress:** per-run session logs (see [below](#in-progress-per-run-session-logs)).
+> **Planned:** Phase 08 async approval
+> ([plan](plans/PHASE_08_ASYNC_APPROVAL_IMPLEMENTATION_PLAN.md)).
 
-Phase 07 adds one optional provider adapter on top of the Phase 06 contract. Phase 06 builds on the prior execution, policy, reliability, observability,
-state, and retrieval controls. The original
-implementation remains unchanged in `toy_agentic_harness`.
+Phase 07 adds one optional provider adapter on top of the Phase 06 contract.
+Phase 06 builds on the prior execution, policy, reliability, observability,
+state, and retrieval controls. The original implementation remains unchanged
+in `toy_agentic_harness`.
+
+The sections below run newest phase first. Each phase section describes the
+harness as that phase left it; where a later phase lifted a limit, a note says
+so.
 
 Requires Python 3.12 or newer. From the repository root:
 
@@ -29,7 +30,27 @@ The demo is scripted; it makes no LLM or network calls.
 For step-by-step setup, provider-adapter guidance, evaluation, and
 troubleshooting, see the [runbook](RUNBOOK.md). For the plan to connect a
 real provider and model, see the
-[real LLM testing guide](REAL_LLM_TESTING_GUIDE.md).
+[real LLM testing guide](REAL_LLM_TESTING_GUIDE.md). For a module-by-module
+walkthrough, see the [architecture reference](docs/ARCHITECTURE.md); to see the
+harness grow from a small loop, read the [deep-dive tutorial](docs/TUTORIAL.md).
+
+All settings are read once, in [`settings.py`](settings.py). Copy the
+repository's `.env.example` to `.env` (git ignores it) to change them.
+
+## In progress: per-run session logs
+
+Steps 1 to 3 of the
+[session logging plan](plans/SESSION_LOGGING_STRUCTLOG_PLAN.md) are on `main`:
+the `structlog` dependency, the `HARNESS_SESSION_LOG_IS_ON` (default `false`),
+`HARNESS_SESSION_LOG_DIR` and `HARNESS_SESSION_LOG_RETENTION_DAYS` (default 7)
+settings, typed event models with a generated
+[`session_log.schema.json`](session_log.schema.json), and the recorder in
+[`session_log.py`](session_log.py), which redacts secrets and prunes old files.
+
+The recorder is not wired into `run_agent` yet (step 4), so turning the
+setting on writes nothing today. When it is wired in, each run will write one
+JSON Lines file holding full prompts, answers and tool output in clear text,
+with API keys scrubbed.
 
 ## Phase 07 OpenAI Responses adapter
 
@@ -82,7 +103,8 @@ prefix except the key): `OPENAI_API_KEY`, `openai_model_id`,
 
 ```console
 uv run --extra dev python -m pytest tests/intermediate_agentic_harness      # offline; no network
-$env:RUN_LIVE_LLM_TESTS = "1"   # PowerShell; billable. LIVE_EVAL_REPEATS=1..5
+export RUN_LIVE_LLM_TESTS=1     # bash; billable. LIVE_EVAL_REPEATS=1..5
+# PowerShell: $env:RUN_LIVE_LLM_TESTS = "1"
 uv run --extra dev --extra openai python -m pytest tests/intermediate_agentic_harness/test_openai_live.py -s
 ```
 
@@ -117,8 +139,9 @@ Live runs write content-free records to `.live-results/` (git-ignored).
 
 ### Limits and compatibility
 
-No vendor SDK, live provider adapter, network request, or credential handling
-is included. The normalized finish reasons and token counts are intentionally
+As built in Phase 06, no vendor SDK, live provider adapter, network request, or
+credential handling is included; Phase 07 later added the optional OpenAI
+adapter. The normalized finish reasons and token counts are intentionally
 small common denominators; adapters must map provider-specific values and may
 omit metadata that the provider does not supply. The golden set tests
 deterministic harness integration, not the quality of an arbitrary language
@@ -211,9 +234,9 @@ existing callers. No compatibility shim or implicit durable storage is added.
 ### Limits and compatibility
 
 No storage backend, exporter, retention policy, or built-in metrics aggregation
-is provided; the application owns those concerns. Provider usage and request
-IDs are not reported because the current provider-neutral `ModelResponse`
-contract does not expose them. Event handlers are trusted application code and
+is provided; the application owns those concerns. As built in Phase 04,
+provider usage and request IDs were not reported because `ModelResponse` did
+not expose them; Phase 06 added both to `model.completed` events. Event handlers are trusted application code and
 must apply their own access control and retention rules.
 
 Phase 04 adds optional keyword-only parameters and does not break existing
@@ -397,8 +420,8 @@ answer = asyncio.run(
   before a tool runs.
 
 Phase 00 does not claim complete JSON Schema compliance. Retries,
-observability, durable state, retrieval, and provider adapters remain outside
-the implemented phases.
+observability, state, retrieval, and provider adapters were left to later
+phases (03 to 07).
 
 See [projected_changes.md](projected_changes.md) for the full assessment,
 phase order, and remaining work.
