@@ -225,10 +225,10 @@ def test_validator_catches_a_truncated_last_line_and_secrets(tmp_path: Path) -> 
     path = base_file(tmp_path)
     path.write_bytes(path.read_bytes() + b'{"event": "tool.res')
     assert any("truncated" in p for p in validate_session_file(path))
-    leaked = record(tmp_path / "b", started(user_request="FAKE-plain-secret-1234"))
+    leaked = record(tmp_path / "b", started(user_request="FAKEFAKEFAKE-plain-secret-1234"))
     assert any(
         "secret" in p
-        for p in validate_session_file(leaked, secrets=("FAKE-plain-secret-1234",))
+        for p in validate_session_file(leaked, secrets=("FAKEFAKEFAKE-plain-secret-1234",))
     )
 
 
